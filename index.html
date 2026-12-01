@@ -610,16 +610,23 @@
 
         // 2. INISIALISASI FIREBASE (Mendukung Environment Config maupun Custom Config User)
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'monitoring-stock-gdd-app';
-        let activeFirebaseConfig = null;
-        let isCustomConfigMode = false;
+        const DEFAULT_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyCIqhrWSypVcWEBjQs6LEALa08GqLfTOHE",
+            authDomain: "monitoring-stock-gdd.firebaseapp.com",
+            projectId: "monitoring-stock-gdd",
+            storageBucket: "monitoring-stock-gdd.firebasestorage.app",
+            messagingSenderId: "198840924382",
+            appId: "1:198840924382:web:6a9bc6fb1b3e317044aa4f",
+            measurementId: "G-7JZK8RXGZD"
+        };
+        let activeFirebaseConfig = DEFAULT_FIREBASE_CONFIG;
+        let isCustomConfigMode = true;
 
         try {
             const savedCustom = localStorage.getItem('sqr_custom_firebase_config');
             if (savedCustom) {
                 activeFirebaseConfig = JSON.parse(savedCustom);
                 isCustomConfigMode = true;
-            } else if (typeof __firebase_config !== 'undefined') {
-                activeFirebaseConfig = JSON.parse(__firebase_config);
             }
         } catch (e) {}
 
