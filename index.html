@@ -1,0 +1,2509 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#2563eb">
+    <meta name="description" content="Manajemen Stok Gedung D (Gd.D) berbasis QR Code, realtime multi-user, dan hak akses Key Admin serta Admin.">
+    <!-- Meta khusus iPhone / iOS Web App -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Stock Gd.D">
+    <link id="pwaManifestLink" rel="manifest" href="data:application/manifest+json,{}">
+    <link id="appleTouchIconLink" rel="apple-touch-icon" href="">
+    <title>Monitoring Stock Gd.D - Manajemen Stok QR</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- QRCode.js untuk Generate QR -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- HTML5-QRCode untuk Scan Kamera -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        #qr-reader {
+            border: none !important;
+            border-radius: 1rem;
+            overflow: hidden;
+        }
+        #qr-reader video {
+            border-radius: 1rem;
+            object-fit: cover;
+        }
+    </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
+
+    <!-- Toast Notification Container (Global) -->
+    <div id="toastContainer" class="fixed top-6 left-1/2 -translate-x-1/2 z-50 w-full max-w-sm px-4 pointer-events-none flex flex-col gap-2"></div>
+
+    <!-- HALAMAN LOGIN / REGISTRASI MULTI-USER -->
+    <div id="authScreen" class="w-full max-w-md mx-auto my-auto p-4 flex flex-col justify-center min-h-screen">
+        <div class="bg-white border border-slate-200 rounded-3xl p-6 shadow-lg space-y-5">
+            <!-- Banner Instal Aplikasi (Android / iPhone) -->
+            <div id="pwaInstallBanner" class="hidden bg-blue-50 border border-blue-200 rounded-2xl p-3 flex items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                        <i data-lucide="smartphone" class="w-4 h-4"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900 truncate">Instal Aplikasi Stock Gd.D</p>
+                        <p id="pwaInstallHint" class="text-[11px] text-slate-600 leading-snug">Tambahkan ke layar utama Android atau iPhone.</p>
+                    </div>
+                </div>
+                <button type="button" id="btnInstallPwa" onclick="triggerInstallPrompt()" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 transition">
+                    Instal
+                </button>
+            </div>
+
+            <div class="text-center space-y-2">
+                <div class="w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center mx-auto shadow-md">
+                    <i data-lucide="qr-code" class="w-7 h-7"></i>
+                </div>
+                <h1 class="font-bold text-xl text-slate-900">Monitoring Stock Gd.D</h1>
+                <p class="text-xs text-slate-500">Manajemen Stok Gedung D • Realtime Multi-User QR</p>
+            </div>
+
+            <!-- Tab Masuk vs Daftar -->
+            <div class="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                <button type="button" id="authTabLogin" onclick="setAuthMode('LOGIN')" class="py-2 rounded-lg text-xs font-bold bg-white text-blue-600 shadow-2xs transition">
+                    Masuk (Login)
+                </button>
+                <button type="button" id="authTabRegister" onclick="setAuthMode('REGISTER')" class="py-2 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-700 transition">
+                    Daftar Staf Baru
+                </button>
+            </div>
+
+            <form id="authForm" onsubmit="handleAuthSubmit(event)" class="space-y-3.5">
+                <div id="registerNameGroup" class="hidden">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap Staf / Admin Gd.D</label>
+                    <input type="text" id="authName" placeholder="Misal: Budi Santoso (Staf Gd.D)" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Email Akun</label>
+                    <input type="email" id="authEmail" required placeholder="nama@perusahaan.com" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:border-blue-500 focus:outline-none">
+                    <p class="text-[10px] text-slate-400 mt-1">Gunakan email yang sudah terdaftar sebagai Key Admin (atau mengandung <span class="font-mono text-slate-600">keyadmin</span>).</p>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                    <input type="password" id="authPassword" required minlength="6" placeholder="Minimal 6 karakter" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:border-blue-500 focus:outline-none">
+                </div>
+
+                <button type="submit" id="authSubmitBtn" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-semibold text-sm shadow-sm transition">
+                    Masuk ke Aplikasi
+                </button>
+            </form>
+
+            <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                <span id="firebaseStatusBadge" class="flex items-center gap-1.5 font-medium">
+                    <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                    <span>Memeriksa Cloud Sync...</span>
+                </span>
+                <button type="button" onclick="openFirebaseConfigModal()" class="text-blue-600 hover:underline font-semibold flex items-center gap-1">
+                    <i data-lucide="settings" class="w-3 h-3"></i>
+                    <span>Setup Firebase</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Container Utama Mobile-First (Tersembunyi sebelum Login) -->
+    <div id="mainAppContainer" class="hidden w-full max-w-lg mx-auto bg-white min-h-screen shadow-sm border-x border-slate-200 flex-col relative pb-20">
+        
+        <!-- Header & Info User Aktif -->
+        <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                    <i data-lucide="qr-code" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="font-bold text-slate-900 text-sm leading-tight truncate">Stock Gd.D</h1>
+                    <div id="headerSyncStatus" class="flex items-center gap-1.5 text-[11px] text-emerald-600 font-medium">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span>Monitoring Stock Gd.D • Realtime</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Profil User Aktif & Tombol Logout -->
+            <div class="flex items-center gap-1.5 shrink-0">
+                <div class="flex items-center gap-1.5 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200 max-w-[155px]">
+                    <i data-lucide="user-check" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
+                    <span id="activeUserDisplay" class="text-xs font-semibold text-slate-700 truncate">Admin</span>
+                    <span id="activeRoleBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-blue-100 text-blue-700 shrink-0">ADMIN</span>
+                </div>
+                <button type="button" id="btnManageKeyAdmins" onclick="openKeyAdminModal()" title="Kelola Daftar Email Key Admin" class="hidden p-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 transition">
+                    <i data-lucide="key-round" class="w-4 h-4"></i>
+                </button>
+                <button type="button" onclick="openFirebaseConfigModal()" title="Pengaturan Koneksi Firebase" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
+                    <i data-lucide="database" class="w-4 h-4"></i>
+                </button>
+                <button type="button" onclick="handleLogout()" title="Keluar / Ganti Akun" class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition">
+                    <i data-lucide="log-out" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- TAB 1: MASTER ITEM GD.D & QR GENERATOR -->
+        <main id="tab-products" class="flex-1 p-4 space-y-4">
+            <!-- Ringkasan Singkat (Interaktif untuk Filter) -->
+            <div class="grid grid-cols-3 gap-2.5">
+                <button type="button" id="cardTotalProduct" onclick="setProductFilter('ALL')" class="text-left bg-blue-50/70 hover:bg-blue-100/70 border-2 border-blue-500 p-3 rounded-2xl transition active:scale-95">
+                    <p class="text-[11px] font-medium text-blue-600">Total Item Gd.D</p>
+                    <p id="statTotalSku" class="text-lg font-bold text-slate-900 mt-0.5">0</p>
+                </button>
+                <div class="bg-emerald-50/70 border border-emerald-100 p-3 rounded-2xl">
+                    <p class="text-[11px] font-medium text-emerald-600">Total Stok Gd.D</p>
+                    <p id="statTotalStock" class="text-lg font-bold text-slate-900 mt-0.5">0</p>
+                </div>
+                <button type="button" id="cardLowStock" onclick="toggleLowStockFilter()" class="text-left bg-rose-50/70 hover:bg-rose-100/80 border border-rose-200 p-3 rounded-2xl transition active:scale-95">
+                    <div class="flex items-center justify-between">
+                        <p class="text-[11px] font-medium text-rose-600">Stok Menipis</p>
+                        <i data-lucide="filter" class="w-3 h-3 text-rose-500"></i>
+                    </div>
+                    <p id="statLowStock" class="text-lg font-bold text-rose-600 mt-0.5">0</p>
+                </button>
+            </div>
+
+            <!-- Banner Filter Aktif (Muncul saat filter Stok Menipis aktif) -->
+            <div id="lowStockBanner" class="hidden bg-rose-50 border border-rose-200 px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 text-xs text-rose-800 font-medium">
+                    <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-600 shrink-0"></i>
+                    <span>Menampilkan item Gd.D dengan stok menipis</span>
+                </div>
+                <button type="button" onclick="setProductFilter('ALL')" class="text-xs font-bold text-rose-700 hover:text-rose-900 bg-rose-100 hover:bg-rose-200 px-2.5 py-1 rounded-lg transition shrink-0">
+                    Tampilkan Semua
+                </button>
+            </div>
+
+            <!-- Bar Pencarian & Tombol Tambah -->
+            <div class="flex gap-2">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="searchInput" oninput="renderProducts()" placeholder="Cari barang / kode Gd.D..." 
+                        class="w-full pl-9 pr-3 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-sm focus:bg-white focus:border-blue-500 focus:outline-none transition">
+                </div>
+                <button type="button" id="btnAddItemGdD" onclick="openAddModal()" class="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white px-3.5 py-2.5 rounded-xl font-medium text-sm flex items-center gap-1.5 shadow-sm transition shrink-0">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Item Gd.D</span>
+                </button>
+            </div>
+
+            <!-- Info Mode Admin Biasa (Hanya Ambil Stock) -->
+            <div id="standardAdminNotice" class="hidden bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 text-xs text-amber-900">
+                    <i data-lucide="shield-alert" class="w-4 h-4 text-amber-600 shrink-0"></i>
+                    <span>Mode <strong>Admin Biasa</strong>: Hanya dapat melakukan transaksi <strong>Ambil Stock (OUT)</strong>. Edit & hapus item dikunci untuk Key Admin.</span>
+                </div>
+            </div>
+
+            <!-- Daftar Item Gd.D -->
+            <div id="productList" class="space-y-2.5"></div>
+
+            <!-- Modal Konfirmasi Hapus Item Gd.D -->
+            <div id="deleteProductModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+                <div class="bg-white w-full max-w-sm rounded-2xl p-5 space-y-4 shadow-xl text-center">
+                    <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+                        <i data-lucide="trash-2" class="w-6 h-6"></i>
+                    </div>
+                    <div class="space-y-1">
+                        <h3 class="font-bold text-base text-slate-900">Hapus Item Gd.D?</h3>
+                        <p id="deleteProductDesc" class="text-xs text-slate-500">Item yang dihapus akan hilang dari daftar stok aktif.</p>
+                    </div>
+                    <div class="flex gap-2 pt-1">
+                        <button type="button" onclick="closeDeleteModal()" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-600 text-xs font-semibold">Batal</button>
+                        <button type="button" id="confirmDeleteBtn" onclick="confirmDeleteProduct()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">Ya, Hapus</button>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- TAB 2: SCAN QR IN / OUT GD.D -->
+        <main id="tab-scan" class="flex-1 p-4 space-y-4 hidden">
+            <!-- Pemilih Mode STOCK IN vs STOCK OUT -->
+            <div class="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 rounded-2xl border border-slate-200">
+                <button type="button" id="btnModeIn" onclick="setScanMode('IN')" class="py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition bg-emerald-600 text-white shadow-sm">
+                    <i data-lucide="arrow-down-left" class="w-4 h-4"></i>
+                    <span>STOCK IN (+)</span>
+                </button>
+                <button type="button" id="btnModeOut" onclick="setScanMode('OUT')" class="py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition text-slate-600 hover:bg-slate-200/70">
+                    <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+                    <span>STOCK OUT (-)</span>
+                </button>
+            </div>
+
+            <!-- Area Kamera QR Scanner -->
+            <div class="bg-slate-900 rounded-2xl p-3 text-white space-y-3 shadow-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                        <i data-lucide="camera" class="w-4 h-4 text-blue-400"></i>
+                        Kamera Pemindai QR Gd.D
+                    </span>
+                    <button type="button" id="toggleCamBtn" onclick="toggleCamera()" class="text-xs bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-lg font-medium transition">
+                        Aktifkan Kamera
+                    </button>
+                </div>
+                
+                <div id="qr-reader" class="w-full bg-slate-800 min-h-[200px] flex items-center justify-center">
+                    <div id="cameraPlaceholder" class="text-center p-6 space-y-2">
+                        <i data-lucide="scan-line" class="w-10 h-10 text-slate-500 mx-auto"></i>
+                        <p class="text-xs text-slate-400">Klik "Aktifkan Kamera" untuk memindai label QR stok Gedung D.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Simulasi Scan Cepat / Input Manual -->
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Simulasi Scan / Pilih Item Gd.D</h3>
+                    <span class="text-[11px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-medium">Mode Uji Coba</span>
+                </div>
+                <p class="text-xs text-slate-500">Pilih item Gd.D di bawah seolah-olah baru saja di-scan kamera:</p>
+                
+                <div class="flex gap-2">
+                    <select id="simSkuSelect" class="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"></select>
+                    <button type="button" onclick="simulateScanFromSelect()" class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2.5 rounded-xl text-sm font-medium transition shrink-0">
+                        Scan
+                    </button>
+                </div>
+            </div>
+
+            <!-- Form Transaksi Hasil Scan -->
+            <div id="scanResultCard" class="hidden bg-white border-2 border-blue-500 rounded-2xl p-4 space-y-3 shadow-md">
+                <div class="flex items-start justify-between border-b border-slate-100 pb-2.5">
+                    <div>
+                        <span id="scanBadgeMode" class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 mb-1">STOCK IN GD.D</span>
+                        <h3 id="scanProductName" class="font-bold text-base text-slate-900">Nama Item Gd.D</h3>
+                        <p id="scanProductSku" class="text-xs font-mono text-slate-500">Kode Gd.D: GDD-001</p>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-[11px] text-slate-400 block">Stok Saat Ini</span>
+                        <span id="scanCurrentStock" class="font-bold text-sm text-slate-800">0 pcs</span>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-3">
+                    <label for="txQty" class="text-xs font-semibold text-slate-700">Jumlah (Qty)</label>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="adjustQty(-1)" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-slate-700">-</button>
+                        <input type="number" id="txQty" value="1" min="1" class="w-20 text-center py-2 border border-slate-300 rounded-xl text-sm font-bold focus:border-blue-500 focus:outline-none">
+                        <button type="button" onclick="adjustQty(1)" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-slate-700">+</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="txNote" class="block text-xs font-semibold text-slate-700 mb-1">Shift <span class="text-rose-600">*</span> (Wajib Diisi)</label>
+                    <select id="txNote" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs bg-white font-mono font-bold text-slate-800 focus:border-blue-500 focus:outline-none">
+                        <option value="">-- Pilih Shift --</option>
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                        <option value="Dayshift">Dayshift</option>
+                    </select>
+                </div>
+
+                <div class="flex gap-2 pt-1">
+                    <button type="button" onclick="cancelScanResult()" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-600 text-xs font-semibold">Batal</button>
+                    <button type="button" id="btnConfirmTx" onclick="submitTransaction()" class="flex-[2] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm transition">Simpan Stock In (+)</button>
+                </div>
+            </div>
+        </main>
+
+        <!-- TAB 3: RIWAYAT MUTASI GD.D & EKSPOR EXCEL -->
+        <main id="tab-history" class="flex-1 p-4 space-y-4 hidden">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="font-bold text-slate-900 text-base">Riwayat Mutasi Gd.D</h2>
+                    <p class="text-xs text-slate-500">Log stok masuk & keluar Gedung D</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="exportExcel()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition">
+                        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                        <span>Export Excel</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Filter Tipe Transaksi -->
+            <div class="flex gap-2">
+                <button type="button" onclick="setHistoryFilter('ALL')" id="filter-ALL" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-white">Semua</button>
+                <button type="button" onclick="setHistoryFilter('IN')" id="filter-IN" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600">Masuk (IN)</button>
+                <button type="button" onclick="setHistoryFilter('OUT')" id="filter-OUT" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600">Keluar (OUT)</button>
+            </div>
+
+            <!-- Daftar Log Transaksi -->
+            <div id="historyList" class="space-y-2.5"></div>
+
+            <!-- Tombol Muat Data Contoh Awal -->
+            <div class="pt-6 border-t border-slate-200 text-center">
+                <button type="button" onclick="seedInitialProducts()" class="text-xs text-slate-500 hover:text-blue-600 underline">
+                    Isi Data Contoh Stock Gd.D ke Database
+                </button>
+            </div>
+        </main>
+
+        <!-- BOTTOM NAVIGATION BAR -->
+        <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg bg-white border-t border-slate-200 px-2 py-2 grid grid-cols-3 gap-1 z-30" style="padding-bottom: max(0.5rem, env(safe-area-inset-bottom));">
+            <button type="button" onclick="switchTab('products')" id="nav-products" class="flex flex-col items-center justify-center py-1.5 rounded-xl text-blue-600 bg-blue-50/80 font-semibold transition">
+                <i data-lucide="package" class="w-5 h-5 mb-0.5"></i>
+                <span class="text-[11px]">Stok Gd.D & QR</span>
+            </button>
+            <button type="button" onclick="switchTab('scan')" id="nav-scan" class="flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 hover:bg-slate-50 font-medium transition">
+                <i data-lucide="qr-code" class="w-5 h-5 mb-0.5"></i>
+                <span class="text-[11px]">Scan In/Out</span>
+            </button>
+            <button type="button" onclick="switchTab('history')" id="nav-history" class="flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 hover:bg-slate-50 font-medium transition">
+                <i data-lucide="history" class="w-5 h-5 mb-0.5"></i>
+                <span class="text-[11px]">Riwayat</span>
+            </button>
+        </nav>
+    </div>
+
+    <!-- MODAL 1: TAMBAH ITEM GD.D BARU -->
+    <div id="addProductModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 shadow-xl">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="font-bold text-base text-slate-900">Tambah Item Gd.D & Buat QR</h3>
+                <button type="button" onclick="closeAddModal()" class="p-1 text-slate-400 hover:text-slate-600 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Kode Gd.D / SKU (Otomatis untuk QR Code)</label>
+                    <input type="text" id="newSku" readonly class="w-full px-3 py-2 border border-slate-200 bg-slate-100 rounded-xl text-sm font-mono uppercase text-slate-700 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Item / Barang Gd.D</label>
+                    <input type="text" id="newName" placeholder="Misal: Pallet Kayu Standar Gd.D" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:border-blue-500 focus:outline-none">
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Satuan</label>
+                        <input type="text" id="newUnit" value="pcs" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:border-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Stok Awal</label>
+                        <input type="number" id="newStock" value="20" min="0" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:border-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Min. Stok</label>
+                        <input type="number" id="newMinStock" value="5" min="0" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:border-blue-500 focus:outline-none">
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-2 pt-2">
+                <button type="button" onclick="closeAddModal()" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-600 text-sm font-medium">Batal</button>
+                <button type="button" onclick="saveNewProduct()" class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Simpan Item Gd.D</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL EDIT BATAS MINIMUM & DETAIL ITEM GD.D -->
+    <div id="editProductModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 shadow-xl">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                    <h3 class="font-bold text-base text-slate-900">Atur Item & Batas Minimum Gd.D</h3>
+                    <p id="editSkuLabel" class="text-[11px] font-mono text-slate-500">GDD-001</p>
+                </div>
+                <button type="button" onclick="closeEditModal()" class="p-1 text-slate-400 hover:text-slate-600 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Item / Barang Gd.D</label>
+                    <input type="text" id="editName" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:border-blue-500 focus:outline-none">
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Satuan</label>
+                        <input type="text" id="editUnit" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:border-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Batas Minimum Stok</label>
+                        <input type="number" id="editMinStock" min="0" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold focus:border-blue-500 focus:outline-none">
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-2 pt-2">
+                <button type="button" onclick="closeEditModal()" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-600 text-sm font-medium">Batal</button>
+                <button type="button" onclick="saveEditedProduct()" class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">Simpan Perubahan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 2: QR CODE GENERATOR & DOWNLOAD PNG -->
+    <div id="qrModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white w-full max-w-sm rounded-2xl p-5 space-y-4 shadow-xl text-center">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-blue-600">Label QR Stock Gd.D</span>
+                <button type="button" onclick="closeQrModal()" class="p-1 text-slate-400 hover:text-slate-600 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl p-5 flex flex-col items-center justify-center">
+                <div id="qrcodeCanvasContainer" class="bg-white p-3 rounded-xl shadow-xs"></div>
+                <p id="qrModalSku" class="font-mono font-bold text-base text-slate-900 mt-3">GDD-001</p>
+                <p id="qrModalName" class="text-xs text-slate-600 mt-0.5">Nama Item Gd.D</p>
+            </div>
+
+            <div class="flex gap-2">
+                <button type="button" onclick="useInScanner()" class="flex-1 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5">
+                    <i data-lucide="scan" class="w-4 h-4"></i>
+                    <span>Uji Scan</span>
+                </button>
+                <button type="button" onclick="downloadQrPng()" class="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Unduh PNG</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: PENGATURAN KONEKSI FIREBASE PRIBADI -->
+    <div id="firebaseConfigModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 shadow-xl">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="flame" class="w-5 h-5 text-amber-500"></i>
+                    <h3 class="font-bold text-base text-slate-900">Koneksi Firebase Cloud</h3>
+                </div>
+                <button type="button" onclick="closeFirebaseConfigModal()" class="p-1 text-slate-400 hover:text-slate-600 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-600 leading-relaxed">
+                Aplikasi otomatis terhubung ke cloud bawaan untuk uji coba. Jika Anda ingin menggunakan project <strong>Firebase pribadi</strong> saat di-build ke Android APK, tempel objek <code class="bg-slate-100 px-1 rounded">firebaseConfig</code> JSON Anda di bawah:
+            </p>
+
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Firebase Config (Format JSON)</label>
+                <textarea id="customFirebaseConfigInput" rows="5" placeholder='{"apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..."}' class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono focus:bg-white focus:border-blue-500 focus:outline-none"></textarea>
+            </div>
+
+            <div class="flex gap-2 pt-1">
+                <button type="button" onclick="resetCustomFirebaseConfig()" class="px-3 py-2.5 rounded-xl border border-slate-300 text-slate-600 text-xs font-medium hover:bg-slate-50">
+                    Reset Default
+                </button>
+                <button type="button" onclick="saveCustomFirebaseConfig()" class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
+                    Simpan & Hubungkan
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 4: KELOLA DAFTAR EMAIL KEY ADMIN -->
+    <div id="keyAdminModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 shadow-xl">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="key-round" class="w-5 h-5 text-purple-600"></i>
+                    <h3 class="font-bold text-base text-slate-900">Daftarkan Email Key Admin</h3>
+                </div>
+                <button type="button" onclick="closeKeyAdminModal()" class="p-1 text-slate-400 hover:text-slate-600 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-600 leading-relaxed">
+                Tambahkan email yang berhak mendapat akses <strong>KEY ADMIN</strong>. Setelah didaftarkan di sini, email tersebut bisa masuk atau mendaftar pada halaman login dan otomatis mendapat hak akses penuh.
+            </p>
+
+            <form onsubmit="addKeyAdminEmail(event)" class="flex gap-2">
+                <input type="email" id="newKeyAdminEmailInput" required placeholder="contoh: kepala.gdd@perusahaan.com" class="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:bg-white focus:border-purple-500 focus:outline-none">
+                <button type="submit" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shrink-0">
+                    Daftarkan
+                </button>
+            </form>
+
+            <div class="space-y-1.5 max-h-48 overflow-y-auto" id="keyAdminEmailList"></div>
+
+            <div class="pt-1 flex justify-end">
+                <button type="button" onclick="closeKeyAdminModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-xs font-semibold">Selesai</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 5: PANDUAN INSTAL DI IPHONE (IOS) / BROWSER -->
+    <div id="iosInstallModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-2xl p-5 space-y-4 shadow-xl">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="smartphone" class="w-5 h-5 text-blue-600"></i>
+                    <h3 class="font-bold text-base text-slate-900">Instal di iPhone / Android</h3>
+                </div>
+                <button type="button" onclick="closeIosInstallModal()" class="p-1 text-slate-400 hover:text-slate-600 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="space-y-2.5 text-xs text-slate-600 leading-relaxed">
+                <p class="font-semibold text-slate-800">Untuk iPhone / iPad (Safari):</p>
+                <ol class="list-decimal pl-4 space-y-1">
+                    <li>Buka halaman aplikasi ini di <strong>Safari</strong> (pastikan diakses lewat <strong>HTTPS</strong> atau hosting web).</li>
+                    <li>Ketuk ikon <strong>Share</strong> (kotak dengan panah ke atas) di bagian bawah layar.</li>
+                    <li>Pilih <strong>Add to Home Screen</strong> (Tambah ke Layar Utama), lalu ketuk <strong>Add</strong>.</li>
+                </ol>
+                <p class="font-semibold text-slate-800 pt-2">Untuk Android (Chrome):</p>
+                <ol class="list-decimal pl-4 space-y-1">
+                    <li>Ketuk ikon titik tiga (<strong>⋮</strong>) di kanan atas Chrome atau tombol <strong>Instal</strong> bila muncul.</li>
+                    <li>Pilih <strong>Instal aplikasi</strong> atau <strong>Tambahkan ke layar utama</strong>.</li>
+                </ol>
+            </div>
+            <div class="pt-1 flex justify-end">
+                <button type="button" onclick="closeIosInstallModal()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Mengerti</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import {
+            getAuth,
+            signInWithEmailAndPassword,
+            createUserWithEmailAndPassword,
+            updateProfile,
+            signOut,
+            onAuthStateChanged
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import {
+            getFirestore,
+            doc,
+            setDoc,
+            updateDoc,
+            deleteDoc,
+            collection,
+            onSnapshot,
+            runTransaction,
+            serverTimestamp
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 1. DATA CONTOH AWAL STOCK GD.D
+        const DEFAULT_PRODUCTS = [
+            { sku: 'GDD-001', name: 'Pallet Kayu Heavy Duty Gd.D', unit: 'pcs', stock: 45, minStock: 10 },
+            { sku: 'GDD-002', name: 'Stretch Film Wrapping Roll', unit: 'roll', stock: 6, minStock: 12 },
+            { sku: 'GDD-003', name: 'Karton Box Besar Gd.D', unit: 'pcs', stock: 110, minStock: 25 },
+            { sku: 'GDD-004', name: 'Lakban Bening Packing 48mm', unit: 'pcs', stock: 4, minStock: 15 }
+        ];
+
+        // 2. INISIALISASI FIREBASE (Mendukung Environment Config maupun Custom Config User)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'monitoring-stock-gdd-app';
+        let activeFirebaseConfig = null;
+        let isCustomConfigMode = false;
+
+        try {
+            const savedCustom = localStorage.getItem('sqr_custom_firebase_config');
+            if (savedCustom) {
+                activeFirebaseConfig = JSON.parse(savedCustom);
+                isCustomConfigMode = true;
+            } else if (typeof __firebase_config !== 'undefined') {
+                activeFirebaseConfig = JSON.parse(__firebase_config);
+            }
+        } catch (e) {}
+
+        let app = null;
+        let auth = null;
+        let db = null;
+        let currentUser = null;
+        let activeAdminName = '';
+        let activeUserRole = 'STANDARD'; // 'KEY_ADMIN' | 'STANDARD'
+        let unsubProducts = null;
+        let unsubTransactions = null;
+        let unsubKeyAdmins = null;
+
+        // Daftar email Key Admin bawaan (bisa juga ditambah melalui modal Daftarkan Email Key Admin)
+        const DEFAULT_KEY_ADMIN_EMAILS = [
+            'keyadmin@gdd.local',
+            'admin.key@gdd.local'
+        ];
+        let registeredKeyAdminEmails = [...DEFAULT_KEY_ADMIN_EMAILS];
+
+        function loadLocalKeyAdminEmails() {
+            const merged = new Set(DEFAULT_KEY_ADMIN_EMAILS.map(e => e.toLowerCase()));
+            try {
+                const raw = localStorage.getItem('sqr_key_admin_emails');
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) {
+                        parsed.forEach(item => {
+                            const clean = String(item || '').trim().toLowerCase();
+                            if (clean) merged.add(clean);
+                        });
+                    }
+                }
+            } catch (e) {}
+            registeredKeyAdminEmails = Array.from(merged);
+        }
+
+        function saveLocalKeyAdminEmails() {
+            try {
+                localStorage.setItem('sqr_key_admin_emails', JSON.stringify(registeredKeyAdminEmails));
+            } catch (e) {}
+        }
+
+        loadLocalKeyAdminEmails();
+
+        function isKeyAdminEmail(email) {
+            const normalized = String(email || '').trim().toLowerCase();
+            if (!normalized) return false;
+            return registeredKeyAdminEmails.includes(normalized) || normalized.includes('keyadmin');
+        }
+
+        function resolveUserRole(user, email = '') {
+            const normalizedEmail = String(email || (user && user.email) || '').trim().toLowerCase();
+            if (isKeyAdminEmail(normalizedEmail)) {
+                return 'KEY_ADMIN';
+            }
+            if (normalizedEmail) {
+                return 'STANDARD';
+            }
+            try {
+                const storedRole = (localStorage.getItem('sqr_user_role') || '').trim().toUpperCase();
+                if (storedRole === 'KEY_ADMIN' || storedRole === 'STANDARD') {
+                    return storedRole;
+                }
+            } catch (e) {}
+            return 'STANDARD';
+        }
+
+        function isKeyAdmin() {
+            return activeUserRole === 'KEY_ADMIN';
+        }
+
+        function applyRolePermissionsUI() {
+            const roleBadge = document.getElementById('activeRoleBadge');
+            const addItemBtn = document.getElementById('btnAddItemGdD');
+            const manageKeyAdminsBtn = document.getElementById('btnManageKeyAdmins');
+            const standardNotice = document.getElementById('standardAdminNotice');
+            const btnModeIn = document.getElementById('btnModeIn');
+            const btnModeOut = document.getElementById('btnModeOut');
+
+            if (isKeyAdmin()) {
+                if (roleBadge) {
+                    roleBadge.textContent = 'KEY ADMIN';
+                    roleBadge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-purple-100 text-purple-700 shrink-0';
+                }
+                if (addItemBtn) addItemBtn.classList.remove('hidden');
+                if (manageKeyAdminsBtn) manageKeyAdminsBtn.classList.remove('hidden');
+                if (standardNotice) standardNotice.classList.add('hidden');
+                if (btnModeIn) {
+                    btnModeIn.disabled = false;
+                    btnModeIn.className = 'py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition bg-emerald-600 text-white shadow-sm';
+                }
+                if (btnModeOut) {
+                    btnModeOut.className = 'py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition text-slate-600 hover:bg-slate-200/70';
+                }
+            } else {
+                scanMode = 'OUT';
+                if (roleBadge) {
+                    roleBadge.textContent = 'ADMIN';
+                    roleBadge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 shrink-0';
+                }
+                if (addItemBtn) addItemBtn.classList.add('hidden');
+                if (manageKeyAdminsBtn) manageKeyAdminsBtn.classList.add('hidden');
+                if (standardNotice) standardNotice.classList.remove('hidden');
+                if (btnModeIn) {
+                    btnModeIn.disabled = true;
+                    btnModeIn.className = 'py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition text-slate-400 bg-slate-100 cursor-not-allowed opacity-40';
+                }
+                if (btnModeOut) {
+                    btnModeOut.className = 'py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition bg-amber-600 text-white shadow-sm';
+                }
+            }
+            refreshIcons();
+        }
+
+        let products = [];
+        let transactions = [];
+        let authMode = 'LOGIN';
+        let scanMode = 'IN';
+        let activeScannedSku = null;
+        let currentQrModalItem = null;
+        let historyFilter = 'ALL';
+        let productFilter = 'ALL';
+        let editingSku = null;
+        let pendingDeleteSku = null;
+        let html5QrCode = null;
+        let isCameraRunning = false;
+
+        function getProductsColRef() {
+            return isCustomConfigMode
+                ? collection(db, 'gdd_products')
+                : collection(db, 'artifacts', appId, 'public', 'data', 'gdd_products');
+        }
+
+        function getProductDocRef(sku) {
+            return isCustomConfigMode
+                ? doc(db, 'gdd_products', sku)
+                : doc(db, 'artifacts', appId, 'public', 'data', 'gdd_products', sku);
+        }
+
+        function getTransactionsColRef() {
+            return isCustomConfigMode
+                ? collection(db, 'gdd_transactions')
+                : collection(db, 'artifacts', appId, 'public', 'data', 'gdd_transactions');
+        }
+
+        function getTransactionDocRef(txId) {
+            return isCustomConfigMode
+                ? doc(db, 'gdd_transactions', txId)
+                : doc(db, 'artifacts', appId, 'public', 'data', 'gdd_transactions', txId);
+        }
+
+        function getKeyAdminsColRef() {
+            return isCustomConfigMode
+                ? collection(db, 'gdd_key_admins')
+                : collection(db, 'artifacts', appId, 'public', 'data', 'gdd_key_admins');
+        }
+
+        function getKeyAdminDocRef(docId) {
+            return isCustomConfigMode
+                ? doc(db, 'gdd_key_admins', docId)
+                : doc(db, 'artifacts', appId, 'public', 'data', 'gdd_key_admins', docId);
+        }
+
+        function encodeEmailDocId(email) {
+            return encodeURIComponent(String(email || '').trim().toLowerCase());
+        }
+
+        function showAuthScreen() {
+            const authScreen = document.getElementById('authScreen');
+            const mainApp = document.getElementById('mainAppContainer');
+            if (authScreen) authScreen.classList.remove('hidden');
+            if (mainApp) {
+                mainApp.classList.add('hidden');
+                mainApp.classList.remove('flex');
+            }
+            refreshIcons();
+        }
+
+        function showMainApp(displayName) {
+            const authScreen = document.getElementById('authScreen');
+            const mainApp = document.getElementById('mainAppContainer');
+            const userLabel = document.getElementById('activeUserDisplay');
+            if (userLabel) userLabel.textContent = displayName || 'Admin';
+            if (authScreen) authScreen.classList.add('hidden');
+            if (mainApp) {
+                mainApp.classList.remove('hidden');
+                mainApp.classList.add('flex');
+            }
+            refreshIcons();
+        }
+
+        function stopRealtimeListeners() {
+            if (typeof unsubProducts === 'function') {
+                unsubProducts();
+                unsubProducts = null;
+            }
+            if (typeof unsubTransactions === 'function') {
+                unsubTransactions();
+                unsubTransactions = null;
+            }
+            if (typeof unsubKeyAdmins === 'function') {
+                unsubKeyAdmins();
+                unsubKeyAdmins = null;
+            }
+        }
+
+        function startRealtimeListeners() {
+            if (!db || !currentUser) return;
+            stopRealtimeListeners();
+
+            unsubKeyAdmins = onSnapshot(getKeyAdminsColRef(), (snapshot) => {
+                const cloudEmails = [];
+                snapshot.forEach((docSnap) => {
+                    const d = docSnap.data() || {};
+                    const em = String(d.email || decodeURIComponent(docSnap.id) || '').trim().toLowerCase();
+                    if (em) cloudEmails.push(em);
+                });
+                const merged = new Set([
+                    ...DEFAULT_KEY_ADMIN_EMAILS.map(e => e.toLowerCase()),
+                    ...registeredKeyAdminEmails.map(e => e.toLowerCase()),
+                    ...cloudEmails
+                ]);
+                registeredKeyAdminEmails = Array.from(merged);
+                saveLocalKeyAdminEmails();
+
+                if (currentUser && currentUser.email) {
+                    const nextRole = isKeyAdminEmail(currentUser.email) ? 'KEY_ADMIN' : 'STANDARD';
+                    if (nextRole !== activeUserRole) {
+                        activeUserRole = nextRole;
+                        try {
+                            localStorage.setItem('sqr_user_role', activeUserRole);
+                        } catch (e) {}
+                        applyRolePermissionsUI();
+                        renderProducts();
+                    }
+                }
+                renderKeyAdminEmailList();
+            }, () => {
+                renderKeyAdminEmailList();
+            });
+
+            unsubProducts = onSnapshot(getProductsColRef(), (snapshot) => {
+                const list = [];
+                snapshot.forEach((docSnap) => {
+                    const d = docSnap.data() || {};
+                    list.push({
+                        sku: d.sku || docSnap.id,
+                        name: d.name || '',
+                        unit: d.unit || 'pcs',
+                        stock: Number(d.stock) || 0,
+                        minStock: Number(d.minStock) || 0
+                    });
+                });
+                list.sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
+                products = list;
+                renderProducts();
+                updateSimSelectOptions();
+            }, (err) => {
+                showToast('Gagal sinkronisasi stok Gd.D: ' + err.message, 'error');
+            });
+
+            unsubTransactions = onSnapshot(getTransactionsColRef(), (snapshot) => {
+                const list = [];
+                snapshot.forEach((docSnap) => {
+                    const d = docSnap.data() || {};
+                    list.push({
+                        id: d.id || docSnap.id,
+                        sku: d.sku || '',
+                        productName: d.productName || '',
+                        type: d.type === 'OUT' ? 'OUT' : 'IN',
+                        qty: Number(d.qty) || 0,
+                        finalStock: Number(d.finalStock) || 0,
+                        operator: d.operator || '-',
+                        shift: d.shift || d.note || '-',
+                        timestamp: d.timestamp || new Date(0).toISOString()
+                    });
+                });
+                transactions = list;
+                renderHistory();
+            }, (err) => {
+                showToast('Gagal sinkronisasi riwayat Gd.D: ' + err.message, 'error');
+            });
+        }
+
+        function initFirebase() {
+            const statusBadge = document.getElementById('firebaseStatusBadge');
+            if (!activeFirebaseConfig || !activeFirebaseConfig.apiKey) {
+                if (statusBadge) {
+                    statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span class="text-rose-600">Firebase Belum Dikonfigurasi</span>`;
+                }
+                showAuthScreen();
+                return;
+            }
+
+            try {
+                app = initializeApp(activeFirebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (statusBadge) {
+                    statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span><span class="text-emerald-600">Firebase Cloud Siap</span>`;
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        currentUser = user;
+                        let displayName = (user.displayName && user.displayName.trim())
+                            ? user.displayName.trim()
+                            : (user.email ? user.email.trim() : '');
+                        if (!displayName) {
+                            try {
+                                displayName = (localStorage.getItem('sqr_guest_name') || '').trim();
+                            } catch (e) {
+                                displayName = '';
+                            }
+                        }
+                        if (!displayName) {
+                            displayName = `Admin (${user.uid.slice(0, 6)})`;
+                        }
+                        activeAdminName = displayName;
+                        activeUserRole = resolveUserRole(user, user.email);
+                        try {
+                            localStorage.setItem('sqr_user_role', activeUserRole);
+                        } catch (e) {}
+                        showMainApp(activeAdminName);
+                        applyRolePermissionsUI();
+                        startRealtimeListeners();
+                    } else {
+                        currentUser = null;
+                        activeAdminName = '';
+                        activeUserRole = 'STANDARD';
+                        stopRealtimeListeners();
+                        showAuthScreen();
+                    }
+                });
+            } catch (err) {
+                if (statusBadge) {
+                    statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span class="text-rose-600">Config Firebase Tidak Valid</span>`;
+                }
+                showAuthScreen();
+            }
+        }
+
+        function openKeyAdminModal() {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Kelola email Key Admin hanya untuk Key Admin.', 'error');
+                return;
+            }
+            const input = document.getElementById('newKeyAdminEmailInput');
+            if (input) input.value = '';
+            renderKeyAdminEmailList();
+            const modal = document.getElementById('keyAdminModal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+            refreshIcons();
+        }
+
+        function closeKeyAdminModal() {
+            const modal = document.getElementById('keyAdminModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function renderKeyAdminEmailList() {
+            const listEl = document.getElementById('keyAdminEmailList');
+            if (!listEl) return;
+
+            if (registeredKeyAdminEmails.length === 0) {
+                listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-3">Belum ada email Key Admin terdaftar.</p>`;
+                return;
+            }
+
+            listEl.innerHTML = registeredKeyAdminEmails.map(email => {
+                const isDefault = DEFAULT_KEY_ADMIN_EMAILS.includes(email);
+                return `
+                <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                    <div class="min-w-0">
+                        <span class="font-mono font-semibold text-slate-800 truncate block">${escapeHtml(email)}</span>
+                        <span class="text-[10px] text-purple-700">${isDefault ? 'Bawaan sistem' : 'Terdaftar'}</span>
+                    </div>
+                    ${!isDefault ? `
+                    <button type="button" onclick="removeKeyAdminEmail('${escapeHtml(email)}')" title="Hapus dari daftar Key Admin" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition shrink-0">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>` : ''}
+                </div>`;
+            }).join('');
+            refreshIcons();
+        }
+
+        async function addKeyAdminEmail(e) {
+            e.preventDefault();
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya Key Admin yang dapat mendaftarkan email Key Admin.', 'error');
+                return;
+            }
+            const input = document.getElementById('newKeyAdminEmailInput');
+            const rawEmail = input ? input.value.trim().toLowerCase() : '';
+            if (!rawEmail || !rawEmail.includes('@')) {
+                showToast('Masukkan alamat email yang valid.', 'error');
+                return;
+            }
+
+            if (!registeredKeyAdminEmails.includes(rawEmail)) {
+                registeredKeyAdminEmails = [...registeredKeyAdminEmails, rawEmail];
+                saveLocalKeyAdminEmails();
+            }
+
+            if (db) {
+                try {
+                    await setDoc(getKeyAdminDocRef(encodeEmailDocId(rawEmail)), {
+                        email: rawEmail,
+                        addedBy: getActiveOperatorName(),
+                        updatedAt: serverTimestamp()
+                    });
+                } catch (err) {
+                    showToast('Tersimpan lokal, gagal sinkron ke cloud: ' + err.message, 'error');
+                }
+            }
+
+            if (input) input.value = '';
+            renderKeyAdminEmailList();
+            showToast(`Email "${rawEmail}" terdaftar sebagai Key Admin!`);
+        }
+
+        async function removeKeyAdminEmail(targetEmail) {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya Key Admin yang dapat mengubah daftar ini.', 'error');
+                return;
+            }
+            const normalized = String(targetEmail || '').trim().toLowerCase();
+            if (!normalized || DEFAULT_KEY_ADMIN_EMAILS.includes(normalized)) return;
+
+            registeredKeyAdminEmails = registeredKeyAdminEmails.filter(e => e !== normalized);
+            saveLocalKeyAdminEmails();
+
+            if (db) {
+                try {
+                    await deleteDoc(getKeyAdminDocRef(encodeEmailDocId(normalized)));
+                } catch (err) {
+                    showToast('Dihapus lokal, gagal hapus di cloud: ' + err.message, 'error');
+                }
+            }
+
+            renderKeyAdminEmailList();
+            showToast(`Email "${normalized}" dihapus dari daftar Key Admin.`);
+        }
+
+        // 3. MANAJEMEN AUTENTIKASI (LOGIN / REGISTER)
+        function setAuthMode(mode) {
+            authMode = mode;
+            const tabLogin = document.getElementById('authTabLogin');
+            const tabRegister = document.getElementById('authTabRegister');
+            const nameGroup = document.getElementById('registerNameGroup');
+            const nameInput = document.getElementById('authName');
+            const submitBtn = document.getElementById('authSubmitBtn');
+
+            if (mode === 'LOGIN') {
+                tabLogin.className = 'py-2 rounded-lg text-xs font-bold bg-white text-blue-600 shadow-2xs transition';
+                tabRegister.className = 'py-2 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-700 transition';
+                nameGroup.classList.add('hidden');
+                if (nameInput) nameInput.required = false;
+                if (submitBtn) submitBtn.textContent = 'Masuk ke Aplikasi';
+            } else {
+                tabRegister.className = 'py-2 rounded-lg text-xs font-bold bg-white text-blue-600 shadow-2xs transition';
+                tabLogin.className = 'py-2 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-700 transition';
+                nameGroup.classList.remove('hidden');
+                if (nameInput) nameInput.required = true;
+                if (submitBtn) submitBtn.textContent = 'Daftar & Masuk';
+            }
+        }
+
+        async function handleAuthSubmit(e) {
+            e.preventDefault();
+            if (!auth) {
+                showToast('Konfigurasi Firebase belum tersedia. Klik Setup Firebase di bawah.', 'error');
+                return;
+            }
+
+            const emailEl = document.getElementById('authEmail');
+            const passwordEl = document.getElementById('authPassword');
+            const nameEl = document.getElementById('authName');
+            const btn = document.getElementById('authSubmitBtn');
+
+            const email = emailEl ? emailEl.value.trim() : '';
+            const password = passwordEl ? passwordEl.value : '';
+            const fullName = nameEl ? nameEl.value.trim() : '';
+
+            if (!email || !password) {
+                showToast('Email dan password wajib diisi.', 'error');
+                return;
+            }
+
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Memproses...';
+            }
+
+            try {
+                if (authMode === 'REGISTER') {
+                    const cred = await createUserWithEmailAndPassword(auth, email, password);
+                    const finalName = fullName || email.split('@')[0];
+                    await updateProfile(cred.user, { displayName: finalName });
+                    const assignedRole = resolveUserRole(cred.user, email);
+                    try {
+                        localStorage.setItem('sqr_guest_name', finalName);
+                        localStorage.setItem('sqr_user_role', assignedRole);
+                    } catch (err) {}
+                    activeAdminName = finalName;
+                    activeUserRole = assignedRole;
+                    showMainApp(activeAdminName);
+                    applyRolePermissionsUI();
+                    showToast(`Akun terdaftar (${assignedRole === 'KEY_ADMIN' ? 'Key Admin' : 'Admin'})! Selamat datang, ${finalName}`);
+                } else {
+                    const cred = await signInWithEmailAndPassword(auth, email, password);
+                    const finalName = cred.user.displayName || email.split('@')[0];
+                    const assignedRole = resolveUserRole(cred.user, email);
+                    try {
+                        localStorage.setItem('sqr_guest_name', finalName);
+                        localStorage.setItem('sqr_user_role', assignedRole);
+                    } catch (err) {}
+                    activeAdminName = finalName;
+                    activeUserRole = assignedRole;
+                    showMainApp(activeAdminName);
+                    applyRolePermissionsUI();
+                    showToast(`Berhasil masuk sebagai ${finalName} (${assignedRole === 'KEY_ADMIN' ? 'Key Admin' : 'Admin'})`);
+                }
+            } catch (err) {
+                const code = err && err.code ? String(err.code) : '';
+                let friendlyMsg = err && err.message ? err.message : String(err);
+                if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+                    friendlyMsg = 'Email atau password salah, atau akun belum terdaftar.';
+                } else if (code === 'auth/email-already-in-use') {
+                    friendlyMsg = 'Email sudah terdaftar. Silakan pindah ke tab Masuk (Login).';
+                } else if (code === 'auth/weak-password') {
+                    friendlyMsg = 'Password terlalu lemah (minimal 6 karakter).';
+                } else if (code === 'auth/invalid-email') {
+                    friendlyMsg = 'Format email tidak valid.';
+                } else if (code === 'auth/operation-not-allowed') {
+                    friendlyMsg = 'Login Email/Password belum diaktifkan di Firebase Authentication.';
+                }
+                showToast('Gagal autentikasi: ' + friendlyMsg, 'error');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = authMode === 'LOGIN' ? 'Masuk ke Aplikasi' : 'Daftar & Masuk';
+                }
+            }
+        }
+
+        async function handleLogout() {
+            if (isCameraRunning) {
+                await stopCamera();
+            }
+            if (auth && currentUser) {
+                try {
+                    await signOut(auth);
+                    try {
+                        localStorage.removeItem('sqr_user_role');
+                    } catch (e) {}
+                    showToast('Anda telah keluar dari sesi admin.');
+                } catch (err) {
+                    showToast('Gagal keluar: ' + err.message, 'error');
+                }
+            } else {
+                currentUser = null;
+                activeAdminName = '';
+                activeUserRole = 'STANDARD';
+                try {
+                    localStorage.removeItem('sqr_user_role');
+                } catch (e) {}
+                stopRealtimeListeners();
+                showAuthScreen();
+            }
+        }
+
+        function getActiveOperatorName() {
+            if (currentUser) {
+                if (activeAdminName && activeAdminName.trim()) return activeAdminName.trim();
+                if (currentUser.displayName && currentUser.displayName.trim()) return currentUser.displayName.trim();
+                if (currentUser.email && currentUser.email.trim()) return currentUser.email.trim();
+            }
+            const el = document.getElementById('activeUserDisplay');
+            return el && el.textContent && el.textContent.trim() ? el.textContent.trim() : '';
+        }
+
+        function refreshIcons() {
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons();
+            }
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const bgClass = type === 'error' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white';
+            toast.className = `${bgClass} px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium flex items-center justify-between gap-2 transition-all duration-300`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 2800);
+        }
+
+        function switchTab(tabName) {
+            ['products', 'scan', 'history'].forEach(t => {
+                const tabEl = document.getElementById(`tab-${t}`);
+                const navEl = document.getElementById(`nav-${t}`);
+                if (tabEl) tabEl.classList.add('hidden');
+                if (navEl) {
+                    navEl.classList.remove('text-blue-600', 'bg-blue-50/80', 'font-semibold');
+                    navEl.classList.add('text-slate-500', 'font-medium');
+                }
+            });
+
+            const activeTab = document.getElementById(`tab-${tabName}`);
+            const activeNav = document.getElementById(`nav-${tabName}`);
+            if (activeTab) activeTab.classList.remove('hidden');
+            if (activeNav) {
+                activeNav.classList.remove('text-slate-500', 'font-medium');
+                activeNav.classList.add('text-blue-600', 'bg-blue-50/80', 'font-semibold');
+            }
+
+            if (tabName !== 'scan' && isCameraRunning) {
+                stopCamera();
+            }
+
+            if (tabName === 'products') renderProducts();
+            if (tabName === 'scan') updateSimSelectOptions();
+            if (tabName === 'history') renderHistory();
+        }
+
+        function setProductFilter(filterType) {
+            productFilter = filterType;
+            const cardTotal = document.getElementById('cardTotalProduct');
+            const cardLow = document.getElementById('cardLowStock');
+            const banner = document.getElementById('lowStockBanner');
+
+            if (productFilter === 'LOW') {
+                if (cardTotal) {
+                    cardTotal.classList.remove('border-2', 'border-blue-500');
+                    cardTotal.classList.add('border', 'border-blue-100');
+                }
+                if (cardLow) {
+                    cardLow.classList.remove('border', 'border-rose-200');
+                    cardLow.classList.add('border-2', 'border-rose-500', 'bg-rose-100/70');
+                }
+                if (banner) banner.classList.remove('hidden');
+            } else {
+                if (cardTotal) {
+                    cardTotal.classList.remove('border', 'border-blue-100');
+                    cardTotal.classList.add('border-2', 'border-blue-500');
+                }
+                if (cardLow) {
+                    cardLow.classList.remove('border-2', 'border-rose-500', 'bg-rose-100/70');
+                    cardLow.classList.add('border', 'border-rose-200');
+                }
+                if (banner) banner.classList.add('hidden');
+            }
+
+            renderProducts();
+        }
+
+        function toggleLowStockFilter() {
+            setProductFilter(productFilter === 'LOW' ? 'ALL' : 'LOW');
+        }
+
+        function renderProducts() {
+            const searchEl = document.getElementById('searchInput');
+            const query = searchEl ? searchEl.value.toLowerCase().trim() : '';
+            const listEl = document.getElementById('productList');
+            if (!listEl) return;
+
+            const totalSkuEl = document.getElementById('statTotalSku');
+            const totalStockEl = document.getElementById('statTotalStock');
+            const lowStockEl = document.getElementById('statLowStock');
+
+            if (totalSkuEl) totalSkuEl.textContent = products.length;
+            if (totalStockEl) totalStockEl.textContent = products.reduce((sum, p) => sum + (Number(p.stock) || 0), 0);
+            if (lowStockEl) lowStockEl.textContent = products.filter(p => (Number(p.stock) || 0) <= (Number(p.minStock) || 0)).length;
+
+            if (products.length === 0) {
+                listEl.innerHTML = `
+                <div class="text-center py-10 px-4 bg-slate-50 border border-dashed border-slate-300 rounded-2xl space-y-3">
+                    <p class="text-slate-500 text-sm">Data Stock Gd.D di cloud masih kosong.</p>
+                    <button type="button" onclick="seedInitialProducts()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-sm transition">
+                        + Muat 4 Item Contoh Gd.D
+                    </button>
+                </div>`;
+                return;
+            }
+
+            const scaleNoticeHtml = products.length >= 250 ? `
+                <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-800 flex items-start gap-2">
+                    <i data-lucide="info" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+                    <span>Item Gd.D sudah mencapai <strong>${products.length} item</strong>. Gunakan kolom pencarian agar lebih cepat, atau pertimbangkan paginasi jika terus bertambah ribuan.</span>
+                </div>` : '';
+
+            const filtered = products.filter(p => {
+                const matchSearch = (p.name || '').toLowerCase().includes(query) || (p.sku || '').toLowerCase().includes(query);
+                const matchStock = productFilter === 'LOW' ? (Number(p.stock) || 0) <= (Number(p.minStock) || 0) : true;
+                return matchSearch && matchStock;
+            });
+
+            if (filtered.length === 0) {
+                const emptyText = productFilter === 'LOW'
+                    ? 'Semua stok item Gd.D dalam kondisi aman.'
+                    : 'Tidak ada item Gd.D yang cocok.';
+                listEl.innerHTML = `${scaleNoticeHtml}<div class="text-center py-10 text-slate-400 text-sm">${emptyText}</div>`;
+                refreshIcons();
+                return;
+            }
+
+            listEl.innerHTML = scaleNoticeHtml + filtered.map(p => {
+                const isLow = (Number(p.stock) || 0) <= (Number(p.minStock) || 0);
+                const badgeClass = isLow
+                    ? 'bg-rose-100 text-rose-700 border-rose-200'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+
+                return `
+                <div class="bg-white border ${isLow ? 'border-rose-200' : 'border-slate-200'} rounded-2xl p-3.5 flex items-center justify-between gap-2.5 shadow-2xs">
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-2">
+                            <span class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${p.sku}</span>
+                            ${isLow ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">Stok Menipis</span>' : ''}
+                        </div>
+                        <h3 class="font-semibold text-slate-900 text-sm truncate mt-1">${p.name}</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Batas Min Gd.D: ${p.minStock} ${p.unit}</p>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <div class="text-right px-2.5 py-1 rounded-xl border ${badgeClass}">
+                            <span class="font-bold text-sm block leading-none">${p.stock}</span>
+                            <span class="text-[10px] uppercase">${p.unit}</span>
+                        </div>
+                        ${isKeyAdmin() ? `
+                        <button type="button" onclick="openEditModal('${p.sku}')" title="Edit Item & Batas Min"
+                            class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition active:scale-95">
+                            <i data-lucide="pencil" class="w-4 h-4"></i>
+                        </button>
+                        ` : ''}
+                        <button type="button" onclick="openQrModal('${p.sku}')" title="Lihat & Cetak QR Gd.D"
+                            class="w-9 h-9 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-600 flex items-center justify-center transition active:scale-95">
+                            <i data-lucide="qr-code" class="w-4 h-4"></i>
+                        </button>
+                        ${isKeyAdmin() ? `
+                        <button type="button" onclick="openDeleteModal('${p.sku}')" title="Hapus Item Gd.D"
+                            class="w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center transition active:scale-95">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                        ` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+
+            refreshIcons();
+        }
+
+        function openEditModal(sku) {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Edit item hanya untuk Key Admin.', 'error');
+                return;
+            }
+            const item = products.find(p => p.sku === sku);
+            if (!item) return;
+            editingSku = sku;
+
+            const skuLabel = document.getElementById('editSkuLabel');
+            const nameInput = document.getElementById('editName');
+            const unitInput = document.getElementById('editUnit');
+            const minInput = document.getElementById('editMinStock');
+
+            if (skuLabel) skuLabel.textContent = `Kode Gd.D: ${item.sku}`;
+            if (nameInput) nameInput.value = item.name || '';
+            if (unitInput) unitInput.value = item.unit || 'pcs';
+            if (minInput) minInput.value = Number(item.minStock) || 0;
+
+            const modal = document.getElementById('editProductModal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+            refreshIcons();
+        }
+
+        function closeEditModal() {
+            editingSku = null;
+            const modal = document.getElementById('editProductModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        async function saveEditedProduct() {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya Key Admin yang dapat mengubah item.', 'error');
+                return;
+            }
+            if (!editingSku || !currentUser) return;
+            const nameInput = document.getElementById('editName');
+            const unitInput = document.getElementById('editUnit');
+            const minInput = document.getElementById('editMinStock');
+
+            const name = nameInput ? nameInput.value.trim() : '';
+            const unit = unitInput && unitInput.value.trim() ? unitInput.value.trim() : 'pcs';
+            const minStock = minInput ? Math.max(0, parseInt(minInput.value, 10) || 0) : 0;
+
+            if (!name) {
+                showToast('Nama item Gd.D tidak boleh kosong!', 'error');
+                return;
+            }
+
+            try {
+                if (db) {
+                    await updateDoc(getProductDocRef(editingSku), {
+                        name,
+                        unit,
+                        minStock,
+                        updatedAt: serverTimestamp()
+                    });
+                } else {
+                    products = products.map(p => p.sku === editingSku ? { ...p, name, unit, minStock } : p);
+                    renderProducts();
+                }
+                closeEditModal();
+                showToast(`Pengaturan "${name}" (Min: ${minStock} ${unit}) diperbarui!`);
+            } catch (err) {
+                showToast('Gagal memperbarui item Gd.D: ' + err.message, 'error');
+            }
+        }
+
+        function openDeleteModal(sku) {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hapus item hanya untuk Key Admin.', 'error');
+                return;
+            }
+            const item = products.find(p => p.sku === sku);
+            if (!item) return;
+            pendingDeleteSku = sku;
+
+            const descEl = document.getElementById('deleteProductDesc');
+            if (descEl) {
+                descEl.textContent = `Hapus "${item.name}" (${item.sku}) dari daftar Stock Gd.D?`;
+            }
+
+            const modal = document.getElementById('deleteProductModal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+            refreshIcons();
+        }
+
+        function closeDeleteModal() {
+            pendingDeleteSku = null;
+            const modal = document.getElementById('deleteProductModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        async function confirmDeleteProduct() {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya Key Admin yang dapat menghapus item.', 'error');
+                return;
+            }
+            if (!pendingDeleteSku || !currentUser) return;
+            const targetSku = pendingDeleteSku;
+            const btn = document.getElementById('confirmDeleteBtn');
+            if (btn) btn.disabled = true;
+
+            try {
+                if (db) {
+                    await deleteDoc(getProductDocRef(targetSku));
+                } else {
+                    products = products.filter(p => p.sku !== targetSku);
+                    renderProducts();
+                    updateSimSelectOptions();
+                }
+                if (activeScannedSku === targetSku) {
+                    cancelScanResult();
+                }
+                closeDeleteModal();
+                showToast(`Item Gd.D "${targetSku}" berhasil dihapus.`);
+            } catch (err) {
+                showToast('Gagal menghapus item Gd.D: ' + err.message, 'error');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        function openAddModal() {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Tambah item hanya untuk Key Admin.', 'error');
+                return;
+            }
+            const skuEl = document.getElementById('newSku');
+            if (skuEl) skuEl.value = generateUniqueSku();
+            const nameEl = document.getElementById('newName');
+            const unitEl = document.getElementById('newUnit');
+            const stockEl = document.getElementById('newStock');
+            const minEl = document.getElementById('newMinStock');
+
+            if (nameEl) nameEl.value = '';
+            if (unitEl) unitEl.value = 'pcs';
+            if (stockEl) stockEl.value = '20';
+            if (minEl) minEl.value = '5';
+
+            const modal = document.getElementById('addProductModal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+            refreshIcons();
+        }
+
+        function closeAddModal() {
+            const modal = document.getElementById('addProductModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function generateRandomSku() {
+            const skuEl = document.getElementById('newSku');
+            if (skuEl) skuEl.value = generateUniqueSku();
+        }
+
+        function generateUniqueSku() {
+            const existingSkus = new Set(products.map(p => String(p.sku || '').trim().toUpperCase()));
+            let maxNumber = 0;
+
+            products.forEach((p) => {
+                const match = String(p.sku || '').trim().toUpperCase().match(/^GDD-(\d+)$/);
+                if (match) {
+                    const parsedNum = parseInt(match[1], 10);
+                    if (!Number.isNaN(parsedNum) && parsedNum > maxNumber) {
+                        maxNumber = parsedNum;
+                    }
+                }
+            });
+
+            let nextNumber = maxNumber + 1;
+            let candidate = `GDD-${String(nextNumber).padStart(3, '0')}`;
+
+            while (existingSkus.has(candidate)) {
+                nextNumber += 1;
+                candidate = `GDD-${String(nextNumber).padStart(3, '0')}`;
+            }
+
+            return candidate;
+        }
+
+        async function saveNewProduct() {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya Key Admin yang dapat menambah item.', 'error');
+                return;
+            }
+            if (!currentUser) return;
+            const skuEl = document.getElementById('newSku');
+            const nameEl = document.getElementById('newName');
+            const unitEl = document.getElementById('newUnit');
+            const stockEl = document.getElementById('newStock');
+            const minEl = document.getElementById('newMinStock');
+
+            let sku = skuEl ? skuEl.value.trim().toUpperCase() : '';
+            if (!sku || products.some(p => p.sku === sku)) {
+                sku = generateUniqueSku();
+                if (skuEl) skuEl.value = sku;
+            }
+            const name = nameEl ? nameEl.value.trim() : '';
+            const unit = unitEl && unitEl.value.trim() ? unitEl.value.trim() : 'pcs';
+            const stock = stockEl ? (parseInt(stockEl.value, 10) || 0) : 0;
+            const minStock = minEl ? (parseInt(minEl.value, 10) || 0) : 0;
+
+            if (!name) {
+                showToast('Nama Item Gd.D wajib diisi!', 'error');
+                return;
+            }
+
+            try {
+                if (db) {
+                    await setDoc(getProductDocRef(sku), {
+                        sku,
+                        name,
+                        unit,
+                        stock,
+                        minStock,
+                        updatedAt: serverTimestamp()
+                    });
+                } else {
+                    products = [...products, { sku, name, unit, stock, minStock }].sort((a, b) => a.sku.localeCompare(b.sku));
+                    renderProducts();
+                    updateSimSelectOptions();
+                }
+                closeAddModal();
+                showToast(`Item Gd.D "${name}" disimpan!`);
+                setTimeout(() => openQrModal(sku), 300);
+            } catch (err) {
+                showToast('Gagal menyimpan item Gd.D: ' + err.message, 'error');
+            }
+        }
+
+        function openQrModal(sku) {
+            const item = products.find(p => p.sku === sku);
+            if (!item) return;
+            currentQrModalItem = item;
+
+            const skuText = document.getElementById('qrModalSku');
+            const nameText = document.getElementById('qrModalName');
+            if (skuText) skuText.textContent = item.sku;
+            if (nameText) nameText.textContent = item.name;
+
+            const qrContainer = document.getElementById('qrcodeCanvasContainer');
+            if (qrContainer) {
+                qrContainer.innerHTML = '';
+                if (typeof QRCode !== 'undefined') {
+                    new QRCode(qrContainer, {
+                        text: item.sku,
+                        width: 180,
+                        height: 180,
+                        colorDark: '#0f172a',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.H
+                    });
+                } else {
+                    qrContainer.innerHTML = `<div class="p-6 text-xs text-rose-600 font-semibold">Library QR belum termuat.</div>`;
+                }
+            }
+
+            const modal = document.getElementById('qrModal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+            refreshIcons();
+        }
+
+        function closeQrModal() {
+            const modal = document.getElementById('qrModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function useInScanner() {
+            if (!currentQrModalItem) return;
+            const sku = currentQrModalItem.sku;
+            closeQrModal();
+            switchTab('scan');
+            handleScannedSku(sku);
+        }
+
+        function downloadQrPng() {
+            if (!currentQrModalItem) return;
+            const qrCanvas = document.querySelector('#qrcodeCanvasContainer canvas');
+            if (!qrCanvas) {
+                showToast('QR belum siap diunduh.', 'error');
+                return;
+            }
+
+            const labelCanvas = document.createElement('canvas');
+            labelCanvas.width = 300;
+            labelCanvas.height = 360;
+            const ctx = labelCanvas.getContext('2d');
+
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, labelCanvas.width, labelCanvas.height);
+
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(8, 8, labelCanvas.width - 16, labelCanvas.height - 16);
+
+            ctx.drawImage(qrCanvas, 60, 30, 180, 180);
+
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 22px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(currentQrModalItem.sku, 150, 250);
+
+            ctx.fillStyle = '#475569';
+            ctx.font = '14px sans-serif';
+            const shortName = currentQrModalItem.name.length > 30
+                ? currentQrModalItem.name.substring(0, 30) + '...'
+                : currentQrModalItem.name;
+            ctx.fillText(shortName, 150, 280);
+
+            const link = document.createElement('a');
+            link.download = `QR_${currentQrModalItem.sku}.png`;
+            link.href = labelCanvas.toDataURL('image/png');
+            link.click();
+            showToast(`Label QR_${currentQrModalItem.sku}.png diunduh!`);
+        }
+
+        function setScanMode(mode) {
+            if (mode === 'IN' && !isKeyAdmin()) {
+                showToast('Admin biasa hanya dapat melakukan transaksi ambil stock (OUT).', 'error');
+                scanMode = 'OUT';
+                applyRolePermissionsUI();
+                return;
+            }
+            scanMode = mode;
+            const btnIn = document.getElementById('btnModeIn');
+            const btnOut = document.getElementById('btnModeOut');
+
+            if (btnIn && btnOut) {
+                if (mode === 'IN') {
+                    btnIn.className = 'py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition bg-emerald-600 text-white shadow-sm';
+                    btnOut.className = 'py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition text-slate-600 hover:bg-slate-200/70';
+                } else {
+                    btnOut.className = 'py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition bg-amber-600 text-white shadow-sm';
+                    btnIn.className = isKeyAdmin()
+                        ? 'py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition text-slate-600 hover:bg-slate-200/70'
+                        : 'py-2.5 px-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition text-slate-400 bg-slate-100 cursor-not-allowed opacity-40';
+                }
+            }
+
+            if (activeScannedSku) {
+                updateScanResultCardTheme();
+            }
+        }
+
+        function updateSimSelectOptions() {
+            const select = document.getElementById('simSkuSelect');
+            if (!select) return;
+            if (products.length === 0) {
+                select.innerHTML = `<option value="">-- Belum ada item Gd.D --</option>`;
+                return;
+            }
+            select.innerHTML = products.map(p =>
+                `<option value="${p.sku}">${p.sku} - ${p.name} (Stok: ${p.stock} ${p.unit})</option>`
+            ).join('');
+        }
+
+        function simulateScanFromSelect() {
+            const select = document.getElementById('simSkuSelect');
+            if (select && select.value) {
+                handleScannedSku(select.value);
+            }
+        }
+
+        function handleScannedSku(rawCode) {
+            const sku = rawCode.trim().toUpperCase();
+            const product = products.find(p => p.sku === sku);
+
+            if (!product) {
+                showToast(`QR "${sku}" tidak ditemukan di data Stock Gd.D!`, 'error');
+                return;
+            }
+
+            activeScannedSku = sku;
+            const nameEl = document.getElementById('scanProductName');
+            const skuEl = document.getElementById('scanProductSku');
+            const stockEl = document.getElementById('scanCurrentStock');
+            const qtyEl = document.getElementById('txQty');
+            const noteEl = document.getElementById('txNote');
+            const cardEl = document.getElementById('scanResultCard');
+
+            if (nameEl) nameEl.textContent = product.name;
+            if (skuEl) skuEl.textContent = `Kode Gd.D: ${product.sku}`;
+            if (stockEl) stockEl.textContent = `${product.stock} ${product.unit}`;
+            if (qtyEl) qtyEl.value = 1;
+            if (noteEl) noteEl.value = '';
+
+            updateScanResultCardTheme();
+            if (cardEl) cardEl.classList.remove('hidden');
+            showToast(`QR Gd.D Terdeteksi: ${product.name}`);
+        }
+
+        function updateScanResultCardTheme() {
+            const card = document.getElementById('scanResultCard');
+            const badge = document.getElementById('scanBadgeMode');
+            const btn = document.getElementById('btnConfirmTx');
+            if (!card || !badge || !btn) return;
+
+            if (scanMode === 'IN') {
+                card.className = 'bg-white border-2 border-emerald-500 rounded-2xl p-4 space-y-3 shadow-md';
+                badge.className = 'inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 mb-1';
+                badge.textContent = 'STOCK IN GD.D (BARANG MASUK)';
+                btn.className = 'flex-[2] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition';
+                btn.textContent = 'Simpan Stock In (+)';
+            } else {
+                card.className = 'bg-white border-2 border-amber-500 rounded-2xl p-4 space-y-3 shadow-md';
+                badge.className = 'inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 mb-1';
+                badge.textContent = 'STOCK OUT GD.D (BARANG KELUAR)';
+                btn.className = 'flex-[2] py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm shadow-sm transition';
+                btn.textContent = 'Simpan Stock Out (-)';
+            }
+        }
+
+        function adjustQty(delta) {
+            const input = document.getElementById('txQty');
+            if (!input) return;
+            const current = parseInt(input.value, 10) || 1;
+            input.value = Math.max(1, current + delta);
+        }
+
+        function cancelScanResult() {
+            activeScannedSku = null;
+            const cardEl = document.getElementById('scanResultCard');
+            if (cardEl) cardEl.classList.add('hidden');
+        }
+
+        async function submitTransaction() {
+            const adminOperator = getActiveOperatorName();
+            if (!activeScannedSku || !currentUser || !adminOperator) {
+                showToast('Sesi admin login tidak ditemukan. Silakan masuk terlebih dahulu.', 'error');
+                return;
+            }
+            if (!isKeyAdmin() && scanMode !== 'OUT') {
+                showToast('Admin biasa hanya diizinkan melakukan transaksi ambil stock (OUT).', 'error');
+                return;
+            }
+            const qtyEl = document.getElementById('txQty');
+            const noteEl = document.getElementById('txNote');
+            const btnConfirm = document.getElementById('btnConfirmTx');
+
+            const qty = qtyEl ? (parseInt(qtyEl.value, 10) || 0) : 0;
+            const shift = noteEl ? noteEl.value.trim() : '';
+
+            if (qty <= 0) {
+                showToast('Jumlah (Qty) harus lebih dari 0!', 'error');
+                return;
+            }
+
+            if (!shift) {
+                showToast('Shift wajib diisi sebelum menambah atau mengurangi stok Gd.D!', 'error');
+                if (noteEl) noteEl.focus();
+                return;
+            }
+
+            if (btnConfirm) btnConfirm.disabled = true;
+
+            try {
+                let resultProductName = '';
+                let resultFinalStock = 0;
+                let resultUnit = 'pcs';
+                const txId = 'GDD-TX-' + Date.now();
+                const timestamp = new Date().toISOString();
+
+                if (db) {
+                    const productRef = getProductDocRef(activeScannedSku);
+                    const txRef = getTransactionDocRef(txId);
+
+                    await runTransaction(db, async (transaction) => {
+                        const prodSnap = await transaction.get(productRef);
+                        if (!prodSnap.exists()) {
+                            throw new Error('Item Gd.D tidak ditemukan di database.');
+                        }
+
+                        const data = prodSnap.data();
+                        const currentStock = Number(data.stock) || 0;
+                        const newStock = scanMode === 'IN' ? currentStock + qty : currentStock - qty;
+
+                        if (newStock < 0) {
+                            throw new Error(`Stok Gd.D tidak cukup! Sisa stok: ${currentStock} ${data.unit || 'pcs'}`);
+                        }
+
+                        resultProductName = data.name;
+                        resultFinalStock = newStock;
+                        resultUnit = data.unit || 'pcs';
+
+                        transaction.update(productRef, {
+                            stock: newStock,
+                            updatedAt: serverTimestamp()
+                        });
+
+                        transaction.set(txRef, {
+                            id: txId,
+                            sku: activeScannedSku,
+                            productName: data.name,
+                            type: scanMode,
+                            qty: qty,
+                            finalStock: newStock,
+                            operator: adminOperator,
+                            adminEmail: currentUser.email || '',
+                            operatorUid: currentUser.uid,
+                            shift: shift,
+                            note: shift,
+                            timestamp: timestamp
+                        });
+                    });
+                } else {
+                    const localItem = products.find(p => p.sku === activeScannedSku);
+                    if (!localItem) {
+                        throw new Error('Item Gd.D tidak ditemukan.');
+                    }
+                    const currentStock = Number(localItem.stock) || 0;
+                    const newStock = scanMode === 'IN' ? currentStock + qty : currentStock - qty;
+                    if (newStock < 0) {
+                        throw new Error(`Stok Gd.D tidak cukup! Sisa stok: ${currentStock} ${localItem.unit || 'pcs'}`);
+                    }
+                    resultProductName = localItem.name;
+                    resultFinalStock = newStock;
+                    resultUnit = localItem.unit || 'pcs';
+
+                    products = products.map(p => p.sku === activeScannedSku ? { ...p, stock: newStock } : p);
+                    transactions = [
+                        ...transactions,
+                        {
+                            id: txId,
+                            sku: activeScannedSku,
+                            productName: localItem.name,
+                            type: scanMode,
+                            qty: qty,
+                            finalStock: newStock,
+                            operator: adminOperator,
+                            shift: shift,
+                            timestamp: timestamp
+                        }
+                    ];
+                    renderProducts();
+                    updateSimSelectOptions();
+                    renderHistory();
+                }
+
+                cancelScanResult();
+                showToast(`Tersimpan! Stok ${resultProductName} kini ${resultFinalStock} ${resultUnit}`);
+            } catch (err) {
+                showToast(err.message || 'Gagal menyimpan transaksi Gd.D.', 'error');
+            } finally {
+                if (btnConfirm) btnConfirm.disabled = false;
+            }
+        }
+
+        async function toggleCamera() {
+            if (isCameraRunning) {
+                await stopCamera();
+            } else {
+                await startCamera();
+            }
+        }
+
+        async function startCamera() {
+            if (typeof Html5Qrcode === 'undefined') {
+                showToast('Library kamera belum termuat. Gunakan fitur Simulasi Scan di bawah.', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('toggleCamBtn');
+            const placeholder = document.getElementById('cameraPlaceholder');
+
+            try {
+                html5QrCode = new Html5Qrcode('qr-reader');
+                if (placeholder) placeholder.classList.add('hidden');
+
+                await html5QrCode.start(
+                    { facingMode: 'environment' },
+                    { fps: 10, qrbox: { width: 220, height: 220 } },
+                    (decodedText) => {
+                        handleScannedSku(decodedText);
+                    },
+                    () => {}
+                );
+
+                isCameraRunning = true;
+                if (btn) {
+                    btn.textContent = 'Matikan Kamera';
+                    btn.className = 'text-xs bg-rose-600 hover:bg-rose-500 px-3 py-1.5 rounded-lg font-medium transition';
+                }
+            } catch (err) {
+                if (placeholder) placeholder.classList.remove('hidden');
+                showToast('Izin kamera ditolak atau tidak tersedia. Gunakan mode Simulasi Scan.', 'error');
+            }
+        }
+
+        async function stopCamera() {
+            const btn = document.getElementById('toggleCamBtn');
+            const placeholder = document.getElementById('cameraPlaceholder');
+
+            if (html5QrCode && isCameraRunning) {
+                try {
+                    await html5QrCode.stop();
+                    html5QrCode.clear();
+                } catch (e) {}
+            }
+            isCameraRunning = false;
+            if (placeholder) placeholder.classList.remove('hidden');
+            if (btn) {
+                btn.textContent = 'Aktifkan Kamera';
+                btn.className = 'text-xs bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-lg font-medium transition';
+            }
+        }
+
+        function setHistoryFilter(filter) {
+            historyFilter = filter;
+            ['ALL', 'IN', 'OUT'].forEach(f => {
+                const btn = document.getElementById(`filter-${f}`);
+                if (!btn) return;
+                if (f === filter) {
+                    btn.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-white';
+                } else {
+                    btn.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600';
+                }
+            });
+            renderHistory();
+        }
+
+        function getFilteredSortedTransactions() {
+            const filtered = transactions.filter(tx => historyFilter === 'ALL' ? true : tx.type === historyFilter);
+            return [...filtered].sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+        }
+
+        function renderHistory() {
+            const listEl = document.getElementById('historyList');
+            if (!listEl) return;
+
+            const filtered = getFilteredSortedTransactions();
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<div class="text-center py-10 text-slate-400 text-sm">Belum ada catatan mutasi Stock Gd.D.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(tx => {
+                const isIn = tx.type === 'IN';
+                const dateObj = new Date(tx.timestamp);
+                const timeStr = dateObj.toLocaleString('id-ID', {
+                    day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+                });
+                const shiftLabel = tx.shift || tx.note || '-';
+
+                return `
+                <div class="bg-white border border-slate-200 rounded-2xl p-3.5 flex items-start justify-between gap-3">
+                    <div class="flex items-start gap-3 min-w-0">
+                        <div class="w-9 h-9 rounded-xl ${isIn ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'} flex items-center justify-center shrink-0 mt-0.5">
+                            <i data-lucide="${isIn ? 'arrow-down-left' : 'arrow-up-right'}" class="w-4 h-4"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-bold text-sm text-slate-900 truncate">${tx.productName}</span>
+                            </div>
+                            <p class="text-[11px] text-slate-500 mt-0.5">
+                                <span class="font-mono">${tx.sku}</span> • Oleh <span class="font-medium text-slate-700">${tx.operator}</span>
+                            </p>
+                            <p class="text-[11px] font-semibold text-blue-700 mt-0.5 truncate">Shift: ${shiftLabel}</p>
+                        </div>
+                    </div>
+
+                    <div class="text-right shrink-0">
+                        <span class="font-bold text-sm ${isIn ? 'text-emerald-600' : 'text-amber-700'}">
+                            ${isIn ? '+' : '-'}${tx.qty}
+                        </span>
+                        <p class="text-[11px] font-medium text-slate-600">Sisa: ${tx.finalStock}</p>
+                        <p class="text-[10px] text-slate-400 mt-0.5">${timeStr}</p>
+                    </div>
+                </div>`;
+            }).join('');
+
+            refreshIcons();
+        }
+
+        function escapeHtml(val) {
+            return String(val ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function exportExcel() {
+            const sourceList = getFilteredSortedTransactions();
+            if (sourceList.length === 0) {
+                showToast('Tidak ada data riwayat Gd.D untuk ditransfer ke Excel.', 'error');
+                return;
+            }
+
+            const orderedForExcel = [...sourceList].sort((a, b) => new Date(a.timestamp || 0) - new Date(b.timestamp || 0));
+
+            const rowsHtml = orderedForExcel.map((tx, idx) => {
+                const isIn = tx.type === 'IN';
+                const shiftVal = tx.shift || tx.note || '-';
+                return `
+                <tr>
+                    <td>${idx + 1}</td>
+                    <td>${escapeHtml(tx.id)}</td>
+                    <td>${escapeHtml(new Date(tx.timestamp).toLocaleString('id-ID'))}</td>
+                    <td style="color:${isIn ? '#047857' : '#b45309'};font-weight:bold;">${escapeHtml(tx.type)}</td>
+                    <td>${escapeHtml(tx.sku)}</td>
+                    <td>${escapeHtml(tx.productName)}</td>
+                    <td style="text-align:right;">${isIn ? '+' : '-'}${Number(tx.qty) || 0}</td>
+                    <td style="text-align:right;">${Number(tx.finalStock) || 0}</td>
+                    <td>${escapeHtml(tx.operator || '-')}</td>
+                    <td>${escapeHtml(shiftVal)}</td>
+                </tr>`;
+            }).join('');
+
+            const excelHtml = `
+            <html xmlns:o="urn:schemas-microsoft-com:office:office"
+                  xmlns:x="urn:schemas-microsoft-com:office:excel"
+                  xmlns="http://www.w3.org/TR/REC-html40">
+            <head>
+                <meta charset="UTF-8">
+                <style>
+                    table { border-collapse: collapse; width: 100%; font-family: Arial, sans-serif; font-size: 12px; }
+                    th { background-color: #1e293b; color: #ffffff; border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
+                    td { border: 1px solid #cbd5e1; padding: 6px 8px; }
+                </style>
+            </head>
+            <body>
+                <h3>LAPORAN RIWAYAT TRANSAKSI STOCK GD.D</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>No</th>
+                            <th>ID Transaksi</th>
+                            <th>Waktu</th>
+                            <th>Tipe</th>
+                            <th>Kode Gd.D</th>
+                            <th>Nama Barang Gd.D</th>
+                            <th>Qty</th>
+                            <th>Stok Akhir</th>
+                            <th>Operator</th>
+                            <th>Shift</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            </body>
+            </html>`;
+
+            const blob = new Blob(['\ufeff' + excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            const today = new Date().toISOString().slice(0, 10);
+            link.href = url;
+            link.download = `Riwayat_Stock_GdD_${today}.xls`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast(`File Excel (${orderedForExcel.length} transaksi) diunduh!`);
+        }
+
+        async function seedInitialProducts() {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Muat data contoh hanya untuk Key Admin.', 'error');
+                return;
+            }
+            if (!currentUser) return;
+            try {
+                if (db) {
+                    for (const item of DEFAULT_PRODUCTS) {
+                        await setDoc(getProductDocRef(item.sku), {
+                            ...item,
+                            updatedAt: serverTimestamp()
+                        });
+                    }
+                    showToast('4 item contoh Stock Gd.D berhasil ditambahkan ke Cloud!');
+                } else {
+                    products = [...DEFAULT_PRODUCTS];
+                    renderProducts();
+                    updateSimSelectOptions();
+                    showToast('4 item contoh Stock Gd.D dimuat dalam mode uji coba!');
+                }
+            } catch (err) {
+                showToast('Gagal mengisi data contoh Gd.D: ' + err.message, 'error');
+            }
+        }
+
+        function openFirebaseConfigModal() {
+            const input = document.getElementById('customFirebaseConfigInput');
+            if (input) {
+                try {
+                    input.value = localStorage.getItem('sqr_custom_firebase_config') || '';
+                } catch (e) {}
+            }
+            const modal = document.getElementById('firebaseConfigModal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+            refreshIcons();
+        }
+
+        function closeFirebaseConfigModal() {
+            const modal = document.getElementById('firebaseConfigModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function saveCustomFirebaseConfig() {
+            const input = document.getElementById('customFirebaseConfigInput');
+            if (!input) return;
+            const raw = input.value.trim();
+            if (!raw) {
+                showToast('Tempel JSON firebaseConfig terlebih dahulu.', 'error');
+                return;
+            }
+            try {
+                const parsed = JSON.parse(raw);
+                if (!parsed.apiKey || !parsed.projectId) {
+                    throw new Error('Config harus memiliki apiKey dan projectId.');
+                }
+                localStorage.setItem('sqr_custom_firebase_config', JSON.stringify(parsed));
+                showToast('Config disimpan! Memuat ulang...');
+                setTimeout(() => window.location.reload(), 600);
+            } catch (err) {
+                showToast('Format JSON tidak valid: ' + err.message, 'error');
+            }
+        }
+
+        function resetCustomFirebaseConfig() {
+            try {
+                localStorage.removeItem('sqr_custom_firebase_config');
+            } catch (e) {}
+            showToast('Kembali ke Firebase default. Memuat ulang...');
+            setTimeout(() => window.location.reload(), 600);
+        }
+
+        // 4. DUKUNGAN PWA (ANDROID & IPHONE / IOS)
+        let deferredInstallPrompt = null;
+        let pwaManifestBlobUrl = null;
+        let pwaIconDataUrl = '';
+
+        function createAppIconDataUrl(size = 512) {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#2563eb';
+            const radius = Math.round(size * 0.22);
+            ctx.beginPath();
+            ctx.roundRect(0, 0, size, size, radius);
+            ctx.fill();
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(8, Math.round(size * 0.045));
+            const pad = Math.round(size * 0.22);
+            const box = size - pad * 2;
+            const corner = Math.round(size * 0.08);
+
+            // Sudut bingkai QR
+            // Kiri atas
+            ctx.beginPath();
+            ctx.moveTo(pad, pad + corner);
+            ctx.lineTo(pad, pad);
+            ctx.lineTo(pad + corner, pad);
+            ctx.stroke();
+
+            // Kanan atas
+            ctx.beginPath();
+            ctx.moveTo(pad + box - corner, pad);
+            ctx.lineTo(pad + box, pad);
+            ctx.lineTo(pad + box, pad + corner);
+            ctx.stroke();
+
+            // Kiri bawah
+            ctx.beginPath();
+            ctx.moveTo(pad, pad + box - corner);
+            ctx.lineTo(pad, pad + box);
+            ctx.lineTo(pad + corner, pad + box);
+            ctx.stroke();
+
+            // Kanan bawah
+            ctx.beginPath();
+            ctx.moveTo(pad + box - corner, pad + box);
+            ctx.lineTo(pad + box, pad + box);
+            ctx.lineTo(pad + box, pad + box - corner);
+            ctx.stroke();
+
+            // Teks Gd.D di tengah
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `bold ${Math.round(size * 0.16)}px Inter, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('Gd.D', size / 2, size / 2 + Math.round(size * 0.01));
+
+            return canvas.toDataURL('image/png');
+        }
+
+        function isStandaloneMode() {
+            return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+        }
+
+        function isIosDevice() {
+            return /iphone|ipad|ipod/i.test(window.navigator.userAgent || '');
+        }
+
+        function updatePwaInstallBanner() {
+            const banner = document.getElementById('pwaInstallBanner');
+            const hint = document.getElementById('pwaInstallHint');
+            const btn = document.getElementById('btnInstallPwa');
+            if (!banner) return;
+
+            if (isStandaloneMode()) {
+                banner.classList.add('hidden');
+                return;
+            }
+
+            if (deferredInstallPrompt) {
+                banner.classList.remove('hidden');
+                if (hint) hint.textContent = 'Pasang sebagai aplikasi di HP Android Anda.';
+                if (btn) btn.textContent = 'Instal';
+            } else if (isIosDevice()) {
+                banner.classList.remove('hidden');
+                if (hint) hint.textContent = 'Di Safari iPhone: ketuk Share lalu Add to Home Screen.';
+                if (btn) btn.textContent = 'Panduan';
+            } else {
+                banner.classList.remove('hidden');
+                if (hint) hint.textContent = 'Lihat cara memasang aplikasi di Android atau iPhone.';
+                if (btn) btn.textContent = 'Cara Instal';
+            }
+            refreshIcons();
+        }
+
+        async function triggerInstallPrompt() {
+            if (deferredInstallPrompt) {
+                try {
+                    deferredInstallPrompt.prompt();
+                    const choice = await deferredInstallPrompt.userChoice;
+                    if (choice && choice.outcome === 'accepted') {
+                        showToast('Aplikasi Stock Gd.D sedang dipasang ke perangkat Anda.');
+                    }
+                } catch (err) {
+                    showToast('Gagal memunculkan dialog instalasi: ' + err.message, 'error');
+                } finally {
+                    deferredInstallPrompt = null;
+                    updatePwaInstallBanner();
+                }
+                return;
+            }
+            openIosInstallModal();
+        }
+
+        function openIosInstallModal() {
+            const modal = document.getElementById('iosInstallModal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+            refreshIcons();
+        }
+
+        function closeIosInstallModal() {
+            const modal = document.getElementById('iosInstallModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function setupPwaSupport() {
+            try {
+                pwaIconDataUrl = createAppIconDataUrl(512);
+                const appleIcon = document.getElementById('appleTouchIconLink');
+                if (appleIcon && pwaIconDataUrl) {
+                    appleIcon.href = pwaIconDataUrl;
+                }
+
+                const manifestData = {
+                    name: 'Monitoring Stock Gd.D',
+                    short_name: 'Stock Gd.D',
+                    description: 'Manajemen Stok Gedung D (Gd.D) berbasis QR Code dan realtime multi-user.',
+                    start_url: window.location.href,
+                    display: 'standalone',
+                    background_color: '#f8fafc',
+                    theme_color: '#2563eb',
+                    orientation: 'portrait',
+                    icons: [
+                        {
+                            src: pwaIconDataUrl,
+                            sizes: '512x512',
+                            type: 'image/png',
+                            purpose: 'any maskable'
+                        }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/manifest+json' });
+                pwaManifestBlobUrl = URL.createObjectURL(manifestBlob);
+                const manifestLink = document.getElementById('pwaManifestLink');
+                if (manifestLink) {
+                    manifestLink.href = pwaManifestBlobUrl;
+                }
+            } catch (e) {}
+
+            window.addEventListener('beforeinstallprompt', (event) => {
+                event.preventDefault();
+                deferredInstallPrompt = event;
+                updatePwaInstallBanner();
+            });
+
+            window.addEventListener('appinstalled', () => {
+                deferredInstallPrompt = null;
+                updatePwaInstallBanner();
+                showToast('Stock Gd.D berhasil diinstal di perangkat Anda!');
+            });
+
+            if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+                const swCode = `
+                    const CACHE_NAME = 'stock-gdd-pwa-v1';
+                    self.addEventListener('install', (event) => {
+                        self.skipWaiting();
+                    });
+                    self.addEventListener('activate', (event) => {
+                        event.waitUntil(
+                            caches.keys().then((keys) => Promise.all(
+                                keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+                            ))
+                        );
+                        self.clients.claim();
+                    });
+                    self.addEventListener('fetch', (event) => {
+                        if (event.request.method !== 'GET') return;
+                        event.respondWith(
+                            fetch(event.request).then((response) => {
+                                const copy = response.clone();
+                                caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+                                return response;
+                            }).catch(() => caches.match(event.request))
+                        );
+                    });
+                `;
+                try {
+                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(() => {});
+                } catch (e) {}
+            }
+
+            updatePwaInstallBanner();
+        }
+
+        Object.assign(window, {
+            setAuthMode,
+            handleAuthSubmit,
+            handleLogout,
+            openKeyAdminModal,
+            closeKeyAdminModal,
+            addKeyAdminEmail,
+            removeKeyAdminEmail,
+            switchTab,
+            toggleLowStockFilter,
+            setProductFilter,
+            renderProducts,
+            openAddModal,
+            closeAddModal,
+            openEditModal,
+            closeEditModal,
+            saveEditedProduct,
+            openDeleteModal,
+            closeDeleteModal,
+            confirmDeleteProduct,
+            generateRandomSku,
+            saveNewProduct,
+            openQrModal,
+            closeQrModal,
+            useInScanner,
+            downloadQrPng,
+            setScanMode,
+            simulateScanFromSelect,
+            toggleCamera,
+            adjustQty,
+            cancelScanResult,
+            submitTransaction,
+            setHistoryFilter,
+            exportExcel,
+            seedInitialProducts,
+            openFirebaseConfigModal,
+            closeFirebaseConfigModal,
+            saveCustomFirebaseConfig,
+            resetCustomFirebaseConfig,
+            triggerInstallPrompt,
+            openIosInstallModal,
+            closeIosInstallModal
+        });
+
+        setupPwaSupport();
+        refreshIcons();
+        initFirebase();
+    </script>
+</body>
+</html>
