@@ -1925,6 +1925,8 @@
                 return;
             }
 
+            const keyAdmin = isKeyAdmin();
+
             container.innerHTML = filtered.map(item => {
                 const stock = Number(item.stock) || 0;
                 const minStock = Number(item.minStock) || 0;
