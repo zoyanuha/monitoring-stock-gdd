@@ -2346,37 +2346,83 @@
 
             try {
                 let savedCount = 0;
-                for (const row of parsedExcelImportRows) {
-                    const docId = row.existingId || `item_${row.code.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Date.now()}_${savedCount}`;
+                let failedCount = 0;
+                const localUpserts = [];
+                const firestoreTasks = [];
+
+                for (let idx = 0; idx < parsedExcelImportRows.length; idx++) {
+                    const row = parsedExcelImportRows[idx];
+                    const cleanCode = String(row?.code || '').trim().toUpperCase();
+                    const cleanName = String(row?.name || '').trim();
+                    if (!cleanCode || !cleanName) continue;
+
+                    const safeSlug = cleanCode.toLowerCase().replace(/[^a-z0-9_-]/g, '_') || `item_${idx}`;
+                    const rawId = row.existingId ? String(row.existingId).trim() : `item_${safeSlug}_${Date.now()}_${idx}`;
+                    const docId = rawId.replace(/\//g, '_') || `item_${safeSlug}_${idx}`;
+
                     const payload = {
                         id: docId,
-                        code: row.code,
-                        name: row.name,
-                        unit: row.unit,
-                        stock: row.stock,
-                        minStock: row.minStock,
+                        code: cleanCode,
+                        name: cleanName,
+                        unit: String(row?.unit || 'pcs').trim() || 'pcs',
+                        stock: Math.max(0, Number(row?.stock) || 0),
+                        minStock: Math.max(0, Number(row?.minStock) || 0),
                         updatedAt: new Date().toISOString()
                     };
 
+                    localUpserts.push(payload);
+
                     if (isFirebaseReady && db) {
-                        await setDoc(doc(db, 'gdd_stock_items', docId), payload, { merge: true });
-                    } else {
-                        const idx = stockItems.findIndex(i => i.id === docId || String(i.code || '').toUpperCase() === row.code);
-                        if (idx >= 0) stockItems[idx] = payload;
-                        else stockItems.push(payload);
+                        firestoreTasks.push(
+                            setDoc(doc(db, 'gdd_stock_items', docId), payload, { merge: true })
+                        );
                     }
-                    savedCount++;
                 }
 
-                if (!isFirebaseReady || !db) {
-                    stockItems.sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
-                    writeJsonStorage(STORAGE_KEYS.ITEMS, stockItems);
-                    renderStockList();
-                    populateTxItemSelect();
+                if (localUpserts.length === 0) {
+                    showToast('Tidak ada baris data valid untuk disimpan.', 'error');
+                    return;
                 }
+
+                if (isFirebaseReady && db && firestoreTasks.length > 0) {
+                    const results = await Promise.allSettled(firestoreTasks);
+                    results.forEach((res, i) => {
+                        if (res.status === 'fulfilled') {
+                            savedCount++;
+                        } else {
+                            failedCount++;
+                            console.warn(`Gagal simpan baris Excel ke-${i + 1}:`, res.reason);
+                        }
+                    });
+                } else {
+                    savedCount = localUpserts.length;
+                }
+
+                // Selalu perbarui cache/state lokal agar tampilan & daftar scan langsung sinkron
+                for (const payload of localUpserts) {
+                    const existingIdx = stockItems.findIndex(
+                        i => i.id === payload.id || String(i.code || '').trim().toUpperCase() === payload.code
+                    );
+                    if (existingIdx >= 0) {
+                        stockItems[existingIdx] = payload;
+                    } else {
+                        stockItems.push(payload);
+                    }
+                }
+
+                stockItems.sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
+                writeJsonStorage(STORAGE_KEYS.ITEMS, stockItems);
+                renderStockList();
+                populateTxItemSelect();
 
                 closeExcelImportModal();
-                showToast(`${savedCount} item stok dari Excel berhasil masuk ke database!`, 'success');
+                if (failedCount > 0 && savedCount > 0) {
+                    showToast(`${savedCount} item tersimpan, ${failedCount} item gagal (cek aturan/koneksi database).`, 'info');
+                } else if (failedCount > 0 && savedCount === 0) {
+                    showToast(`Gagal menyimpan ${failedCount} item ke database. Periksa izin Firestore & koneksi internet.`, 'error');
+                } else {
+                    showToast(`${savedCount} item stok dari Excel berhasil masuk ke database!`, 'success');
+                }
             } catch (err) {
                 console.error('Confirm Excel import error:', err);
                 showToast(`Gagal mengimpor data Excel: ${err?.message || err}`, 'error');
