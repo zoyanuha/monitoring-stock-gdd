@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#2563eb">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Stock Gd.D">
@@ -110,7 +111,7 @@
                     </div>
                     <div class="min-w-0">
                         <div class="text-xs font-bold text-slate-900 truncate">Pasang di Layar Utama HP</div>
-                        <div id="pwa-install-subtitle" class="text-[11px] text-slate-600 truncate">Akses cepat Stock Gd.D seperti aplikasi</div>
+                        <div id="pwa-install-subtitle" class="text-[11px] text-slate-600 truncate">Mendukung Android (Chrome) &amp; iPhone (Safari)</div>
                     </div>
                 </div>
                 <button id="btn-pwa-install-auth" type="button" onclick="triggerPwaInstall()"
@@ -693,7 +694,7 @@
                     </div>
                     <div>
                         <h3 class="text-base font-bold text-slate-900">Instal Aplikasi Stock Gd.D</h3>
-                        <p class="text-[11px] text-slate-500">Pasang ikon aplikasi langsung di perangkat Anda</p>
+                        <p class="text-[11px] text-slate-500">Pasang ikon aplikasi langsung di Android &amp; iPhone</p>
                     </div>
                 </div>
                 <button type="button" onclick="closePwaGuideModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
@@ -909,6 +910,7 @@
         let isFirebaseReady = false;
 
         let currentUser = null;
+        let activeSessionId = null;
         let authMode = 'LOGIN';
         let activeTab = 'stock';
         let txMode = 'OUT';
@@ -925,6 +927,7 @@
         let unsubStaff = null;
         let unsubRevoked = null;
         let unsubKeyAdmins = null;
+        let unsubSession = null;
 
         let html5QrScanner = null;
         let isCameraRunning = false;
@@ -1090,84 +1093,97 @@
         }
 
         function setupPwaSupport() {
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+            const ua = navigator.userAgent || '';
+            const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+            const sub = document.getElementById('pwa-install-subtitle');
+            const btnLabel = document.querySelector('#btn-pwa-install-auth span');
+
+            if (isStandalone) {
+                document.getElementById('pwa-install-banner')?.classList.add('hidden');
+            } else if (isIOS) {
+                if (sub) sub.textContent = 'Di Safari iPhone: ketuk Share lalu Add to Home Screen';
+                if (btnLabel) btnLabel.textContent = 'Panduan';
+            }
+
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredInstallPrompt = e;
+                if (sub) sub.textContent = 'Ketuk Instal untuk memasang ke layar utama HP';
+                if (btnLabel) btnLabel.textContent = 'Instal';
+            });
+
+            window.addEventListener('appinstalled', () => {
+                deferredInstallPrompt = null;
+                document.getElementById('pwa-install-banner')?.classList.add('hidden');
+                showToast('Aplikasi Stock Gd.D terpasang di layar utama!', 'success');
+            });
+
             try {
                 const icon192 = generatePwaPngIconDataUrl(192);
                 const icon512 = generatePwaPngIconDataUrl(512);
                 const primaryIcon = icon512 || icon192;
 
                 if (primaryIcon) {
-                    const appleIcon = document.createElement('link');
-                    appleIcon.rel = 'apple-touch-icon';
+                    let appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
+                    if (!appleIcon) {
+                        appleIcon = document.createElement('link');
+                        appleIcon.rel = 'apple-touch-icon';
+                        document.head.appendChild(appleIcon);
+                    }
                     appleIcon.href = primaryIcon;
-                    document.head.appendChild(appleIcon);
                 }
 
                 const iconsList = [];
                 if (icon192) iconsList.push({ src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any' });
                 if (icon512) iconsList.push({ src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' });
 
+                const dirUrl = new URL('./', window.location.href);
                 const manifestObj = {
                     name: 'Monitoring Stock Gd.D',
                     short_name: 'Stock Gd.D',
+                    id: dirUrl.pathname,
                     description: 'Manajemen Stok Gedung D Realtime Multi-User QR',
-                    start_url: './',
-                    scope: './',
+                    start_url: dirUrl.href,
+                    scope: dirUrl.href,
                     display: 'standalone',
+                    orientation: 'portrait-primary',
                     background_color: '#f8fafc',
                     theme_color: '#2563eb',
                     icons: iconsList
                 };
 
                 const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
-                const manifestLink = document.createElement('link');
-                manifestLink.rel = 'manifest';
+                let manifestLink = document.querySelector('link[rel="manifest"]');
+                if (!manifestLink) {
+                    manifestLink = document.createElement('link');
+                    manifestLink.rel = 'manifest';
+                    document.head.appendChild(manifestLink);
+                }
+                if (manifestLink.href && manifestLink.href.startsWith('blob:')) {
+                    try { URL.revokeObjectURL(manifestLink.href); } catch (_) {}
+                }
                 manifestLink.href = URL.createObjectURL(manifestBlob);
-                document.head.appendChild(manifestLink);
 
                 if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
                     const swCode = `
                         self.addEventListener('install', (e) => self.skipWaiting());
                         self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-                        self.addEventListener('fetch', () => {});
+                        self.addEventListener('fetch', (event) => {
+                            if (event.request.mode === 'navigate') {
+                                event.respondWith(
+                                    fetch(event.request).catch(() => caches.match(event.request))
+                                );
+                            }
+                        });
                     `;
                     const swBlob = new Blob([swCode], { type: 'application/javascript' });
                     navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
                 }
             } catch (_) {}
-
-            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-            if (isStandalone) {
-                document.getElementById('pwa-install-banner')?.classList.add('hidden');
-            }
-
-            window.addEventListener('beforeinstallprompt', (e) => {
-                e.preventDefault();
-                deferredInstallPrompt = e;
-                const sub = document.getElementById('pwa-install-subtitle');
-                if (sub) sub.textContent = 'Ketuk Instal untuk memasang ke layar utama';
-            });
-
-            window.addEventListener('appinstalled', () => {
-                deferredInstallPrompt = null;
-                document.getElementById('pwa-install-banner')?.classList.add('hidden');
-                showToast('Aplikasi Stock Gd.D berhasil terpasang!', 'success');
-            });
         }
 
-        async function triggerPwaInstall() {
-            if (deferredInstallPrompt) {
-                try {
-                    deferredInstallPrompt.prompt();
-                    const choice = await deferredInstallPrompt.userChoice;
-                    if (choice?.outcome === 'accepted') {
-                        deferredInstallPrompt = null;
-                        document.getElementById('pwa-install-banner')?.classList.add('hidden');
-                        showToast('Aplikasi Stock Gd.D sedang dipasang ke layar utama.', 'success');
-                        return;
-                    }
-                } catch (_) {}
-            }
-
+        function showMobileInstallGuideModal() {
             const ua = navigator.userAgent || '';
             const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
             const isAndroid = /Android/i.test(ua);
@@ -1179,10 +1195,10 @@
                         <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                             <div class="font-bold text-slate-900">Cara Instal di iPhone / iPad (Safari):</div>
                             <ol class="list-decimal list-inside space-y-1.5 text-slate-600">
-                                <li>Pastikan link ini dibuka menggunakan browser <strong>Safari</strong>.</li>
+                                <li>Pastikan link ini dibuka langsung di browser <strong>Safari</strong> (bukan di dalam preview chat/editor).</li>
                                 <li>Ketuk ikon <strong>Share</strong> (kotak dengan panah ke atas) di bagian bawah layar.</li>
                                 <li>Gulir ke bawah lalu pilih <strong>Add to Home Screen</strong> (Tambah ke Layar Utama).</li>
-                                <li>Ketuk <strong>Add</strong> di pojok kanan atas.</li>
+                                <li>Ketuk <strong>Add</strong> di pojok kanan atas untuk memunculkan ikon <strong>Stock Gd.D</strong>.</li>
                             </ol>
                         </div>
                     `;
@@ -1191,17 +1207,17 @@
                         <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                             <div class="font-bold text-slate-900">Cara Instal di HP Android (Chrome):</div>
                             <ol class="list-decimal list-inside space-y-1.5 text-slate-600">
-                                <li>Pastikan link dibuka di browser <strong>Google Chrome</strong> (bukan di dalam preview editor/chat).</li>
+                                <li>Pastikan link <strong>HTTPS</strong> dibuka langsung di browser <strong>Google Chrome</strong>.</li>
                                 <li>Ketuk ikon <strong>titik tiga (⋮)</strong> di pojok kanan atas browser.</li>
                                 <li>Pilih menu <strong>Instal aplikasi</strong> atau <strong>Tambahkan ke layar utama</strong>.</li>
-                                <li>Ketuk <strong>Instal</strong> hingga ikon <strong>Stock Gd.D</strong> muncul di HP.</li>
+                                <li>Jika sebelumnya sudah terpasang shortcut lama, hapus ikon lama terlebih dahulu atau buka dari menu Chrome.</li>
                             </ol>
                         </div>
                     `;
                 } else {
                     guideEl.innerHTML = `
                         <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                            <div class="font-bold text-slate-900">Cara Instal di HP &amp; Komputer:</div>
+                            <div class="font-bold text-slate-900">Cara Instal di Android, iPhone &amp; Komputer:</div>
                             <ul class="list-disc list-inside space-y-1.5 text-slate-600">
                                 <li><strong>Android (Chrome):</strong> Ketuk menu <strong>⋮</strong> di pojok kanan atas → pilih <strong>Instal aplikasi</strong>.</li>
                                 <li><strong>iPhone / iPad (Safari):</strong> Ketuk ikon <strong>Share</strong> → pilih <strong>Add to Home Screen</strong>.</li>
@@ -1216,6 +1232,26 @@
             modal?.classList.remove('hidden');
             modal?.classList.add('flex');
             refreshIcons();
+        }
+
+        async function triggerPwaInstall() {
+            if (deferredInstallPrompt) {
+                try {
+                    const promptEvent = deferredInstallPrompt;
+                    deferredInstallPrompt = null;
+                    await promptEvent.prompt();
+                    const choice = await promptEvent.userChoice;
+                    if (choice?.outcome === 'accepted') {
+                        document.getElementById('pwa-install-banner')?.classList.add('hidden');
+                        showToast('Permintaan instalasi diterima, tunggu ikon muncul di HP.', 'success');
+                        return;
+                    }
+                    showToast('Instalasi dibatalkan. Anda bisa mencoba lagi kapan saja.', 'info');
+                    return;
+                } catch (_) {}
+            }
+
+            showMobileInstallGuideModal();
         }
 
         function closePwaGuideModal() {
@@ -1367,6 +1403,105 @@
 
         function getActiveUserName() {
             return String(currentUser?.displayName || currentUser?.email || 'Staf Gd.D').trim();
+        }
+
+        function makeSessionDocId(email) {
+            return 'session_' + encodeURIComponent(String(email || '').trim().toLowerCase());
+        }
+
+        function getLocalSessionStorageKey(email) {
+            return `gdd_active_session_${String(email || '').trim().toLowerCase()}`;
+        }
+
+        function getDeviceLabel() {
+            const ua = navigator.userAgent || '';
+            const platform = navigator.platform || 'Device';
+            if (/Android/i.test(ua)) return `Android (${platform})`;
+            if (/iPhone|iPad|iPod/i.test(ua)) return `iOS (${platform})`;
+            if (/Windows/i.test(ua)) return 'Windows PC';
+            if (/Mac/i.test(ua)) return 'Mac';
+            return platform;
+        }
+
+        function detachSessionListener() {
+            if (typeof unsubSession === 'function') {
+                try { unsubSession(); } catch (_) {}
+            }
+            unsubSession = null;
+        }
+
+        async function registerSingleDeviceSession(email) {
+            const normalized = String(email || '').trim().toLowerCase();
+            if (!normalized) return null;
+
+            const sessionId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+            activeSessionId = sessionId;
+
+            const sessionPayload = {
+                email: normalized,
+                sessionId,
+                device: getDeviceLabel(),
+                updatedAt: new Date().toISOString()
+            };
+
+            try {
+                localStorage.setItem(getLocalSessionStorageKey(normalized), JSON.stringify(sessionPayload));
+            } catch (_) {}
+
+            if (isFirebaseReady && db) {
+                try {
+                    await setDoc(doc(db, 'gdd_active_sessions', makeSessionDocId(normalized)), sessionPayload, { merge: true });
+                } catch (err) {
+                    console.warn('Register session warning:', err);
+                }
+            }
+
+            return sessionId;
+        }
+
+        function attachSingleDeviceWatcher(email) {
+            detachSessionListener();
+            const normalized = String(email || '').trim().toLowerCase();
+            if (!normalized || !activeSessionId) return;
+
+            if (isFirebaseReady && db) {
+                unsubSession = onSnapshot(doc(db, 'gdd_active_sessions', makeSessionDocId(normalized)), (snap) => {
+                    if (!currentUser || getActiveUserEmail() !== normalized || !activeSessionId) return;
+                    if (!snap.exists()) return;
+                    const remoteSession = snap.data();
+                    if (remoteSession?.sessionId && remoteSession.sessionId !== activeSessionId) {
+                        const otherDevice = remoteSession.device ? ` (${remoteSession.device})` : '';
+                        forceLogoutDueToOtherDevice(`Akun ${normalized} baru saja login di perangkat lain${otherDevice}. Sesi di perangkat ini dihentikan.`);
+                    }
+                }, (err) => console.warn('Session watcher error:', err));
+            } else {
+                const onStorageChanged = (event) => {
+                    if (event.key !== getLocalSessionStorageKey(normalized) || !event.newValue) return;
+                    try {
+                        const parsed = JSON.parse(event.newValue);
+                        if (parsed?.sessionId && parsed.sessionId !== activeSessionId && currentUser && getActiveUserEmail() === normalized) {
+                            forceLogoutDueToOtherDevice(`Akun ${normalized} dibuka di tab/perangkat lain. Sesi di perangkat ini dihentikan.`);
+                        }
+                    } catch (_) {}
+                };
+                window.addEventListener('storage', onStorageChanged);
+                unsubSession = () => window.removeEventListener('storage', onStorageChanged);
+            }
+        }
+
+        async function forceLogoutDueToOtherDevice(reasonMessage) {
+            detachSessionListener();
+            activeSessionId = null;
+            await stopCameraScanner();
+            if (isFirebaseReady && auth) {
+                try {
+                    await signOut(auth);
+                } catch (_) {}
+            }
+            currentUser = null;
+            document.getElementById('app-shell')?.classList.add('hidden');
+            document.getElementById('auth-screen')?.classList.remove('hidden');
+            showToast(reasonMessage || 'Akun aktif di perangkat lain.', 'error');
         }
 
         async function ensureKeyAdminInList(email, name = '') {
@@ -1531,34 +1666,34 @@
                 }
 
                 if (role === 'KEY_ADMIN') {
-                    await ensureKeyAdminInList(email, finalDisplayName);
+                    await ensureKeyAdminInList(email, resolvedName);
                 }
-
+                await registerSingleDeviceSession(email);
                 onUserAuthenticated(currentUser);
-                showToast(`Selamat datang, ${finalDisplayName}!`, 'success');
+                showToast(`Berhasil masuk sebagai ${currentUser.displayName} (${role === 'KEY_ADMIN' ? 'KEY ADMIN' : 'ADMIN'})`, 'success');
             } catch (err) {
                 console.error('Auth error:', err);
-                const msg = (err?.code === 'auth/wrong-password' || err?.code === 'auth/invalid-credential')
+                const msg = err?.code === 'auth/invalid-credential'
                     ? 'Email atau password salah.'
-                    : `Gagal autentikasi: ${err?.message || err}`;
+                    : (err?.message || 'Gagal autentikasi akun.');
                 showToast(msg, 'error');
             } finally {
                 if (submitBtn) {
                     submitBtn.disabled = false;
-                    submitBtn.innerHTML = prevHtml || '<i data-lucide="log-in" class="w-4 h-4"></i><span id="auth-submit-label">Masuk</span>';
+                    submitBtn.innerHTML = prevHtml || '<i data-lucide="log-in" class="w-4 h-4"></i><span>Masuk</span>';
                     refreshIcons();
                 }
             }
         }
 
         async function handleLogout() {
+            detachSessionListener();
+            activeSessionId = null;
             await stopCameraScanner();
             if (isFirebaseReady && auth) {
                 try {
                     await signOut(auth);
-                } catch (err) {
-                    console.warn('Sign out error:', err);
-                }
+                } catch (_) {}
             }
             currentUser = null;
             document.getElementById('app-shell')?.classList.add('hidden');
@@ -1566,83 +1701,72 @@
             showToast('Anda telah keluar dari sesi.', 'info');
         }
 
-        function onUserAuthenticated(user) {
-            currentUser = user;
-            document.getElementById('auth-screen')?.classList.add('hidden');
-            document.getElementById('app-shell')?.classList.remove('hidden');
-            bindHeaderActionButtons();
-            applyRolePermissions();
-            renderAllViews();
-            refreshIcons();
-            bindHeaderActionButtons();
-        }
-
         function applyRolePermissions() {
             const keyAdmin = isKeyAdmin();
-            if (currentUser) {
-                currentUser.role = keyAdmin ? 'KEY_ADMIN' : 'STANDARD';
-            }
-            const roleText = keyAdmin ? 'KEY ADMIN' : 'ADMIN';
-            const badgeClass = keyAdmin
-                ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200'
-                : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
-
-            const displayName = getActiveUserName();
+            const roleBadgeText = keyAdmin ? 'KEY ADMIN' : 'ADMIN';
+            const badgeStyle = keyAdmin
+                ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800'
+                : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800';
 
             const headerName = document.getElementById('header-user-name');
-            const headerBadge = document.getElementById('header-role-badge');
             const mobileName = document.getElementById('mobile-user-name');
+            const headerBadge = document.getElementById('header-role-badge');
             const mobileBadge = document.getElementById('mobile-role-badge');
 
-            if (headerName) headerName.textContent = displayName;
+            if (headerName) headerName.textContent = getActiveUserName();
+            if (mobileName) mobileName.textContent = getActiveUserName();
             if (headerBadge) {
-                headerBadge.textContent = roleText;
-                headerBadge.className = badgeClass;
+                headerBadge.textContent = roleBadgeText;
+                headerBadge.className = badgeStyle;
             }
-            if (mobileName) mobileName.textContent = displayName;
             if (mobileBadge) {
-                mobileBadge.textContent = roleText;
-                mobileBadge.className = badgeClass;
+                mobileBadge.textContent = roleBadgeText;
+                mobileBadge.className = badgeStyle;
             }
 
             document.getElementById('btn-manage-staff')?.classList.toggle('hidden', !keyAdmin);
             document.getElementById('btn-key-admin')?.classList.toggle('hidden', !keyAdmin);
-            document.getElementById('btn-import-excel')?.classList.toggle('hidden', !keyAdmin);
             document.getElementById('btn-add-item')?.classList.toggle('hidden', !keyAdmin);
+            document.getElementById('btn-import-excel')?.classList.toggle('hidden', !keyAdmin);
             document.getElementById('btn-seed-demo')?.classList.toggle('hidden', !keyAdmin);
 
-            const btnIn = document.getElementById('btn-mode-in');
-            const btnOut = document.getElementById('btn-mode-out');
-            const roleHint = document.getElementById('tx-role-hint');
-
-            if (!keyAdmin) {
-                txMode = 'OUT';
-                if (btnIn) {
-                    btnIn.disabled = true;
-                    btnIn.className = 'py-3 px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 bg-slate-100 text-slate-400 cursor-not-allowed opacity-60';
-                }
-                if (btnOut) {
-                    btnOut.disabled = false;
-                    btnOut.className = 'py-3 px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 bg-amber-600 text-white shadow-sm';
-                }
-                if (roleHint) {
-                    roleHint.textContent = 'Role ADMIN: Khusus STOCK OUT (-)';
-                    roleHint.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700';
-                }
-            } else {
-                if (btnIn) btnIn.disabled = false;
-                if (btnOut) btnOut.disabled = false;
-                if (roleHint) {
-                    roleHint.textContent = 'Role KEY ADMIN: Akses STOCK IN & OUT';
-                    roleHint.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700';
-                }
-                setTxMode(txMode);
+            const btnModeIn = document.getElementById('btn-mode-in');
+            const txHint = document.getElementById('tx-role-hint');
+            if (btnModeIn) {
+                btnModeIn.disabled = !keyAdmin;
+                btnModeIn.classList.toggle('opacity-45', !keyAdmin);
+                btnModeIn.classList.toggle('cursor-not-allowed', !keyAdmin);
             }
+            if (!keyAdmin) {
+                setTxMode('OUT');
+                if (txHint) {
+                    txHint.textContent = 'ADMIN: Hanya STOCK OUT (-)';
+                    txHint.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800';
+                }
+            } else if (txHint) {
+                txHint.textContent = 'KEY ADMIN: Akses IN & OUT';
+                txHint.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700';
+            }
+
+            renderStockList();
+        }
+
+        function onUserAuthenticated(user) {
+            currentUser = user;
+            document.getElementById('auth-screen')?.classList.add('hidden');
+            document.getElementById('app-shell')?.classList.remove('hidden');
+            applyRolePermissions();
+            renderAllViews();
+            switchTab(activeTab || 'stock');
+            if (user?.email && activeSessionId) {
+                attachSingleDeviceWatcher(user.email);
+            }
+            refreshIcons();
         }
 
         function switchTab(tabName) {
-            activeTab = tabName;
-            if (tabName !== 'scan') {
+            activeTab = ['stock', 'scan', 'history'].includes(tabName) ? tabName : 'stock';
+            if (activeTab !== 'scan' && isCameraRunning) {
                 stopCameraScanner();
             }
 
@@ -1653,38 +1777,35 @@
             };
             Object.entries(views).forEach(([key, el]) => {
                 if (!el) return;
-                el.classList.toggle('hidden', key !== tabName);
+                el.classList.toggle('hidden', key !== activeTab);
             });
 
-            const desktopMap = {
+            const desktopBtns = {
                 stock: document.getElementById('nav-stock-desktop'),
                 scan: document.getElementById('nav-scan-desktop'),
                 history: document.getElementById('nav-history-desktop')
             };
-            Object.entries(desktopMap).forEach(([key, btn]) => {
+            Object.entries(desktopBtns).forEach(([key, btn]) => {
                 if (!btn) return;
-                btn.className = key === tabName
+                btn.className = key === activeTab
                     ? 'px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-white text-blue-600 shadow-sm transition'
                     : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-600 hover:text-slate-900 transition';
             });
 
-            const mobileMap = {
+            const mobileBtns = {
                 stock: document.getElementById('nav-stock-mobile'),
                 scan: document.getElementById('nav-scan-mobile'),
                 history: document.getElementById('nav-history-mobile')
             };
-            Object.entries(mobileMap).forEach(([key, btn]) => {
+            Object.entries(mobileBtns).forEach(([key, btn]) => {
                 if (!btn) return;
-                btn.className = key === tabName
+                btn.className = key === activeTab
                     ? 'flex flex-col items-center justify-center py-1 rounded-xl text-blue-600 bg-blue-50 font-semibold text-[11px] gap-0.5'
                     : 'flex flex-col items-center justify-center py-1 rounded-xl text-slate-500 font-medium text-[11px] gap-0.5';
             });
 
-            if (tabName === 'scan') {
-                populateTxItemSelect();
-            } else if (tabName === 'history') {
-                renderHistoryList();
-            }
+            if (activeTab === 'history') renderHistoryList();
+            if (activeTab === 'scan') populateTxItemSelect();
             refreshIcons();
         }
 
@@ -1698,40 +1819,99 @@
             renderStockList();
         }
 
-        function updateSummaryStats() {
-            const totalItems = stockItems.length;
-            const lowStockCount = stockItems.filter(item => (Number(item.stock) || 0) <= (Number(item.minStock) || 0)).length;
+        function deleteItemById(itemId) {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: hanya Key Admin yang dapat menghapus item.', 'error');
+                return;
+            }
+            const item = stockItems.find(i => i.id === itemId);
+            if (!item) return;
 
-            const elTotalItems = document.getElementById('stat-total-items');
-            const elLowStock = document.getElementById('stat-low-stock');
+            pendingDeleteItemId = itemId;
+            const textEl = document.getElementById('delete-confirm-text');
+            if (textEl) {
+                textEl.innerHTML = `Hapus <strong class="font-mono text-slate-900">${escapeHtml(item.code)}</strong> — <strong class="text-slate-900">${escapeHtml(item.name)}</strong> dari database stok Gd.D?`;
+            }
+            const modal = document.getElementById('delete-confirm-modal');
+            modal?.classList.remove('hidden');
+            modal?.classList.add('flex');
+            refreshIcons();
+        }
 
-            if (elTotalItems) elTotalItems.textContent = String(totalItems);
-            if (elLowStock) elLowStock.textContent = String(lowStockCount);
+        function closeDeleteConfirmModal() {
+            pendingDeleteItemId = null;
+            const modal = document.getElementById('delete-confirm-modal');
+            modal?.classList.add('hidden');
+            modal?.classList.remove('flex');
+        }
+
+        async function confirmDeleteItemYes() {
+            if (!isKeyAdmin()) {
+                closeDeleteConfirmModal();
+                showToast('Akses ditolak: hanya Key Admin yang dapat menghapus item.', 'error');
+                return;
+            }
+            const itemId = pendingDeleteItemId;
+            if (!itemId) {
+                closeDeleteConfirmModal();
+                return;
+            }
+
+            const yesBtn = document.getElementById('btn-confirm-delete-yes');
+            const prevText = yesBtn ? yesBtn.textContent : 'Yes, Hapus';
+            if (yesBtn) {
+                yesBtn.disabled = true;
+                yesBtn.textContent = 'Menghapus...';
+            }
+
+            try {
+                if (isFirebaseReady && db) {
+                    await deleteDoc(doc(db, 'gdd_stock_items', itemId));
+                } else {
+                    stockItems = stockItems.filter(i => i.id !== itemId);
+                    writeJsonStorage(STORAGE_KEYS.ITEMS, stockItems);
+                    renderStockList();
+                    populateTxItemSelect();
+                }
+                closeDeleteConfirmModal();
+                showToast('Item stok berhasil dihapus.', 'success');
+            } catch (err) {
+                console.error('Delete item error:', err);
+                showToast(`Gagal menghapus item: ${err?.message || err}`, 'error');
+            } finally {
+                if (yesBtn) {
+                    yesBtn.disabled = false;
+                    yesBtn.textContent = prevText;
+                }
+            }
         }
 
         function renderStockList() {
-            updateSummaryStats();
             const container = document.getElementById('stock-list-container');
             const emptyState = document.getElementById('empty-stock-state');
-            const searchQuery = String(document.getElementById('search-item-input')?.value || '').trim().toLowerCase();
-            const keyAdmin = isKeyAdmin();
+            const statTotal = document.getElementById('stat-total-items');
+            const statLow = document.getElementById('stat-low-stock');
+
+            const lowCount = stockItems.filter(item => (Number(item.stock) || 0) <= (Number(item.minStock) || 0)).length;
+            if (statTotal) statTotal.textContent = String(stockItems.length);
+            if (statLow) statLow.textContent = String(lowCount);
 
             if (!container) return;
 
+            const queryStr = String(document.getElementById('search-item-input')?.value || '').trim().toLowerCase();
             const filtered = stockItems.filter(item => {
                 const stock = Number(item.stock) || 0;
                 const minStock = Number(item.minStock) || 0;
                 if (filterLowStockOnly && stock > minStock) return false;
-                if (!searchQuery) return true;
-                return (
-                    String(item.code || '').toLowerCase().includes(searchQuery) ||
-                    String(item.name || '').toLowerCase().includes(searchQuery)
-                );
+                if (!queryStr) return true;
+                return String(item.code || '').toLowerCase().includes(queryStr) ||
+                    String(item.name || '').toLowerCase().includes(queryStr);
             });
 
             if (stockItems.length === 0) {
                 emptyState?.classList.remove('hidden');
                 container.innerHTML = '';
+                refreshIcons();
                 return;
             }
             emptyState?.classList.add('hidden');
@@ -1900,91 +2080,18 @@
                 } else {
                     const idx = stockItems.findIndex(i => i.id === docId);
                     if (idx >= 0) stockItems[idx] = payload;
-                    else stockItems.unshift(payload);
+                    else stockItems.push(payload);
+                    stockItems.sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
                     writeJsonStorage(STORAGE_KEYS.ITEMS, stockItems);
                     renderStockList();
-                    populateTxItemSelect();
+                    populateTxItemSelect(docId);
                 }
+
                 closeItemModal();
-                showToast(`Item ${code} berhasil disimpan.`, 'success');
+                showToast(editId ? `Item ${code} diperbarui.` : `Item ${code} ditambahkan.`, 'success');
             } catch (err) {
                 console.error('Save item error:', err);
                 showToast(`Gagal menyimpan item: ${err?.message || err}`, 'error');
-            }
-        }
-
-        async function deleteItemById(itemId) {
-            if (!isKeyAdmin()) {
-                showToast('Akses ditolak: hanya Key Admin yang dapat menghapus item.', 'error');
-                return;
-            }
-
-            const target = stockItems.find(i => i.id === itemId);
-            if (!target) {
-                showToast('Item tidak ditemukan.', 'error');
-                return;
-            }
-
-            pendingDeleteItemId = itemId;
-            const textEl = document.getElementById('delete-confirm-text');
-            if (textEl) {
-                textEl.innerHTML = `Apakah Anda yakin ingin menghapus <strong class="font-mono text-slate-900">[${escapeHtml(target.code)}]</strong> <strong class="text-slate-900">${escapeHtml(target.name)}</strong>?`;
-            }
-
-            const modal = document.getElementById('delete-confirm-modal');
-            modal?.classList.remove('hidden');
-            modal?.classList.add('flex');
-            refreshIcons();
-        }
-
-        function closeDeleteConfirmModal() {
-            pendingDeleteItemId = null;
-            const modal = document.getElementById('delete-confirm-modal');
-            modal?.classList.add('hidden');
-            modal?.classList.remove('flex');
-        }
-
-        async function confirmDeleteItemYes() {
-            if (!isKeyAdmin()) {
-                closeDeleteConfirmModal();
-                showToast('Akses ditolak: hanya Key Admin yang dapat menghapus item.', 'error');
-                return;
-            }
-
-            const itemId = pendingDeleteItemId;
-            if (!itemId) {
-                closeDeleteConfirmModal();
-                return;
-            }
-
-            const target = stockItems.find(i => i.id === itemId);
-            const yesBtn = document.getElementById('btn-confirm-delete-yes');
-            const prevText = yesBtn ? yesBtn.textContent : 'Yes, Hapus';
-
-            if (yesBtn) {
-                yesBtn.disabled = true;
-                yesBtn.textContent = 'Menghapus...';
-            }
-
-            try {
-                if (isFirebaseReady && db) {
-                    await deleteDoc(doc(db, 'gdd_stock_items', itemId));
-                } else {
-                    stockItems = stockItems.filter(i => i.id !== itemId);
-                    writeJsonStorage(STORAGE_KEYS.ITEMS, stockItems);
-                    renderStockList();
-                    populateTxItemSelect();
-                }
-                closeDeleteConfirmModal();
-                showToast(`Item ${target?.code || ''} dihapus.`, 'success');
-            } catch (err) {
-                console.error('Delete item error:', err);
-                showToast(`Gagal menghapus item: ${err?.message || err}`, 'error');
-            } finally {
-                if (yesBtn) {
-                    yesBtn.disabled = false;
-                    yesBtn.textContent = prevText;
-                }
             }
         }
 
@@ -3470,6 +3577,7 @@
         }
 
         function detachRealtimeListeners() {
+            detachSessionListener();
             [unsubItems, unsubTxs, unsubStaff, unsubRevoked, unsubKeyAdmins].forEach(fn => {
                 if (typeof fn === 'function') {
                     try { fn(); } catch (_) {}
@@ -3564,6 +3672,10 @@
                 }, (err) => {
                     console.warn('Key admin snapshot error:', err);
                 });
+
+                if (currentUser?.email && activeSessionId) {
+                    attachSingleDeviceWatcher(currentUser.email);
+                }
             } catch (err) {
                 console.error('Firebase init failed:', err);
                 isFirebaseReady = false;
