@@ -3,7 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2563eb">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Stock Gd.D">
     <title>Monitoring Stock Gd.D • Manajemen Stok Realtime QR</title>
+    <link id="pwa-manifest-link" rel="manifest">
+    <link id="apple-touch-icon-link" rel="apple-touch-icon">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
@@ -67,16 +74,16 @@
                 </div>
             </div>
 
-            <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
+            <form id="login-form" onsubmit="handleLogin(event)" autocomplete="off" class="space-y-4">
                 <div>
                     <label for="login-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Email Akun</label>
-                    <input id="login-email" type="email" required placeholder="keyadmin@gdd.local"
+                    <input id="login-email" type="email" required autocomplete="off" placeholder="Masukkan email akun"
                         class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none text-sm font-medium">
                 </div>
                 <div>
                     <label for="login-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Password</label>
                     <div class="relative">
-                        <input id="login-password" type="password" required minlength="6" placeholder="Minimal 6 karakter"
+                        <input id="login-password" type="password" required minlength="6" autocomplete="new-password" placeholder="Masukkan password"
                             class="w-full pl-4 pr-11 py-3 rounded-xl border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none text-sm font-medium">
                         <button type="button" onclick="togglePasswordVisibility('login-password', 'login-password-icon')"
                             aria-label="Lihat atau sembunyikan password"
@@ -811,11 +818,12 @@
             }
             const emailInput = document.getElementById('login-email');
             const passInput = document.getElementById('login-password');
-            if (emailInput && !emailInput.value) {
-                emailInput.value = 'keyadmin@gdd.local';
+            if (emailInput) {
+                emailInput.value = '';
             }
-            if (passInput && !passInput.value) {
-                passInput.value = 'password123';
+            if (passInput) {
+                passInput.value = '';
+                passInput.type = 'password';
             }
             refreshIcons();
         }
@@ -843,22 +851,12 @@
                 state.accounts = DEFAULT_ACCOUNTS.map((acc) => ({ ...acc }));
             }
 
-            let matchedAccount = state.accounts.find(
+            const matchedAccount = state.accounts.find(
                 (acc) => String(acc.email || '').toLowerCase() === emailInput
             );
 
-            if (!matchedAccount) {
-                const inferredRole = emailInput.includes('key') ? 'KEY_ADMIN' : 'ADMIN';
-                matchedAccount = {
-                    id: `acc-${Date.now()}`,
-                    name: emailInput.split('@')[0] || 'Admin Gd.D',
-                    email: emailInput,
-                    password: passwordInput,
-                    role: inferredRole
-                };
-                state.accounts.push(matchedAccount);
-            } else if (matchedAccount.password && matchedAccount.password !== passwordInput) {
-                showToast('Password tidak sesuai untuk akun tersebut.', 'error');
+            if (!matchedAccount || matchedAccount.password !== passwordInput) {
+                showToast('Email atau password tidak sesuai dengan akun terdaftar.', 'error');
                 return;
             }
 
@@ -1882,12 +1880,88 @@
             });
         }
 
+        function createAppIconDataUrl(size = 192) {
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return '';
+
+                const pad = Math.round(size * 0.08);
+                const radius = Math.round(size * 0.22);
+                ctx.fillStyle = '#2563eb';
+                ctx.beginPath();
+                ctx.moveTo(radius, 0);
+                ctx.lineTo(size - radius, 0);
+                ctx.quadraticCurveTo(size, 0, size, radius);
+                ctx.lineTo(size, size - radius);
+                ctx.quadraticCurveTo(size, size, size - radius, size);
+                ctx.lineTo(radius, size);
+                ctx.quadraticCurveTo(0, size, 0, size - radius);
+                ctx.lineTo(0, radius);
+                ctx.quadraticCurveTo(0, 0, radius, 0);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = `800 ${Math.round(size * 0.24)}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('Gd.D', size / 2, size / 2 + Math.round(size * 0.02));
+
+                return canvas.toDataURL('image/png');
+            } catch (err) {
+                console.warn('Gagal membuat ikon PWA:', err);
+                return '';
+            }
+        }
+
+        function setupPwaSupport() {
+            try {
+                const icon192 = createAppIconDataUrl(192);
+                const icon512 = createAppIconDataUrl(512);
+
+                const appleIconLink = document.getElementById('apple-touch-icon-link');
+                if (appleIconLink && icon192) {
+                    appleIconLink.href = icon192;
+                }
+
+                const manifestLink = document.getElementById('pwa-manifest-link');
+                if (manifestLink && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+                    const icons = [];
+                    if (icon192) {
+                        icons.push({ src: icon192, sizes: '192x192', type: 'image/png' });
+                    }
+                    if (icon512) {
+                        icons.push({ src: icon512, sizes: '512x512', type: 'image/png' });
+                    }
+
+                    const manifestData = {
+                        name: 'Monitoring Stock Gd.D',
+                        short_name: 'Stock Gd.D',
+                        start_url: './',
+                        display: 'standalone',
+                        background_color: '#f8fafc',
+                        theme_color: '#2563eb',
+                        icons
+                    };
+
+                    const blob = new Blob([JSON.stringify(manifestData)], { type: 'application/manifest+json' });
+                    manifestLink.href = URL.createObjectURL(blob);
+                }
+            } catch (err) {
+                console.warn('Gagal menginisialisasi manifest PWA:', err);
+            }
+        }
+
         function initApp() {
             const yesBtn = document.getElementById('btn-confirm-yes');
             const noBtn = document.getElementById('btn-confirm-no');
             if (yesBtn) yesBtn.onclick = executeYesNoConfirm;
             if (noBtn) noBtn.onclick = closeYesNoConfirmModal;
 
+            setupPwaSupport();
             setupSyncListeners();
             loadState();
             refreshIcons();
