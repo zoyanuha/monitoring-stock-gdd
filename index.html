@@ -3,6 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2563eb">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Stock Gd.D">
     <title>Monitoring Stock Gd.D • Manajemen Stok Realtime QR</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -98,8 +102,26 @@
                 </button>
             </form>
 
+            <!-- PWA Install Banner (Android & iPhone) -->
+            <div id="pwa-install-banner" class="mt-4 p-3.5 rounded-2xl bg-blue-50/90 border border-blue-200/80 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <i data-lucide="smartphone" class="w-4 h-4"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="text-xs font-bold text-slate-900 truncate">Pasang di Layar Utama HP</div>
+                        <div id="pwa-install-subtitle" class="text-[11px] text-slate-600 truncate">Akses cepat Stock Gd.D seperti aplikasi</div>
+                    </div>
+                </div>
+                <button id="btn-pwa-install-auth" type="button" onclick="triggerPwaInstall()"
+                    class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs font-bold shrink-0 shadow-xs transition flex items-center gap-1.5">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                    <span>Instal</span>
+                </button>
+            </div>
+
             <!-- Firebase Status & Setup Trigger -->
-            <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
+            <div class="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
                 <div id="auth-firebase-status" class="flex items-center gap-1.5 text-slate-500">
                     <span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>
                     <span>Memeriksa Firebase...</span>
@@ -116,8 +138,8 @@
     <!-- ========================================================= -->
     <!-- MAIN APPLICATION SHELL                                    -->
     <!-- ========================================================= -->
-    <div id="app-shell" class="hidden min-h-screen flex flex-col pb-24 sm:pb-8">
-        <!-- Top Header Bar -->
+    <div id="app-shell" class="hidden min-h-screen flex flex-col pb-20 sm:pb-8">
+        <!-- Top Header -->
         <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
             <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -198,12 +220,20 @@
                 <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <h2 class="text-base font-bold text-slate-900">Riwayat Transaksi Gd.D</h2>
-                        <p class="text-xs text-slate-500">Log realtime pergerakan stok masuk (IN) dan keluar (OUT)</p>
+                        <p class="text-xs text-slate-500">Log realtime pergerakan stok (default: transaksi hari ini)</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
+                        <select id="filter-tx-period" onchange="onHistoryPeriodChanged()"
+                            class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="TODAY" selected>Hari Ini</option>
+                            <option value="DATE">Pilih Tanggal...</option>
+                            <option value="ALL">Semua Riwayat</option>
+                        </select>
+                        <input id="filter-tx-date" type="date" onchange="renderHistoryList()"
+                            class="hidden px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                         <select id="filter-tx-type" onchange="renderHistoryList()"
                             class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <option value="ALL">Semua Transaksi</option>
+                            <option value="ALL">Semua Tipe</option>
                             <option value="IN">Hanya STOCK IN (+)</option>
                             <option value="OUT">Hanya STOCK OUT (-)</option>
                         </select>
@@ -262,11 +292,18 @@
                             placeholder="Cari nama barang atau kode Gd.D (misal: GDD-001)..."
                             class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
                     </div>
-                    <button id="btn-add-item" type="button" onclick="openItemModal()"
-                        class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center justify-center gap-1.5 shrink-0">
-                        <i data-lucide="plus" class="w-4 h-4"></i>
-                        <span>Item Gd.D</span>
-                    </button>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button id="btn-import-excel" type="button" onclick="openExcelImportModal()"
+                            class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                            <span>Import Excel</span>
+                        </button>
+                        <button id="btn-add-item" type="button" onclick="openItemModal()"
+                            class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>Item Gd.D</span>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Empty Stock State -->
@@ -452,38 +489,90 @@
     </div>
 
     <!-- ========================================================= -->
-    <!-- MODAL 5: FIREBASE CONFIG SETUP                            -->
+    <!-- MODAL 1: TAMBAH / EDIT ITEM GD.D (KEY ADMIN ONLY)         -->
     <!-- ========================================================= -->
-    <div id="firebase-config-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div class="flex items-center justify-between">
-                <div>
-                    <h3 class="text-lg font-bold text-slate-900">Setup Konfigurasi Firebase</h3>
-                    <p class="text-xs text-slate-500">Tempelkan objek JSON `firebaseConfig` dari Firebase Console Anda</p>
-                </div>
-                <button type="button" onclick="closeFirebaseConfigModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+    <div id="item-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between mb-4">
+                <h3 id="item-modal-title" class="text-lg font-bold text-slate-900">Tambah Item Gd.D</h3>
+                <button type="button" onclick="closeItemModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
 
-            <textarea id="firebase-config-textarea" rows="7" placeholder='{\n  "apiKey": "...",\n  "authDomain": "...",\n  "projectId": "..."\n}'
-                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+            <form onsubmit="saveItemForm(event)" class="space-y-3.5">
+                <input type="hidden" id="item-edit-id">
+                <div>
+                    <label for="item-code" class="block text-xs font-semibold text-slate-700 mb-1">Kode Item Gd.D</label>
+                    <input id="item-code" type="text" required placeholder="GDD-001"
+                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label for="item-name" class="block text-xs font-semibold text-slate-700 mb-1">Nama Barang</label>
+                    <input id="item-name" type="text" required placeholder="Contoh: Sarung Tangan Nitril Size L"
+                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label for="item-unit" class="block text-xs font-semibold text-slate-700 mb-1">Satuan</label>
+                        <input id="item-unit" type="text" required value="pcs" placeholder="pcs / box / roll"
+                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label for="item-min-stock" class="block text-xs font-semibold text-slate-700 mb-1">Batas Minimum</label>
+                        <input id="item-min-stock" type="number" min="0" value="10" required
+                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                </div>
+                <p class="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                    Item baru otomatis dimulai dengan stok <strong>0</strong>. Penambahan kuantitas dilakukan melalui menu <strong>Scan In/Out</strong> agar tercatat di Riwayat Transaksi.
+                </p>
 
-            <div class="flex items-center justify-between gap-2 pt-1">
-                <button type="button" onclick="resetFirebaseConfig()"
-                    class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">
-                    Reset Lokal
-                </button>
-                <div class="flex items-center gap-2">
-                    <button type="button" onclick="closeFirebaseConfigModal()"
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" onclick="closeItemModal()"
                         class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
                         Batal
                     </button>
-                    <button type="button" onclick="saveFirebaseConfig()"
-                        class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
-                        Simpan &amp; Hubungkan
+                    <button type="submit"
+                        class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm">
+                        Simpan Item
                     </button>
                 </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 2: LABEL QR & DOWNLOAD                              -->
+    <!-- ========================================================= -->
+    <div id="qr-print-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 text-center space-y-4">
+            <div class="flex items-center justify-between no-print">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Label QR Stock Gd.D</span>
+                <button type="button" onclick="closeQrModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="p-4 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 space-y-2.5">
+                <div id="qr-code-target" class="qr-print-box flex items-center justify-center min-h-[184px]"></div>
+                <div>
+                    <div id="qr-label-code" class="font-mono text-base font-extrabold text-slate-900">GDD-001</div>
+                    <div id="qr-label-name" class="text-xs text-slate-600 mt-0.5">Nama Item</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 no-print">
+                <button type="button" onclick="downloadQrLabel()"
+                    class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Unduh PNG</span>
+                </button>
+                <button type="button" onclick="window.print()"
+                    class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>Cetak Label</span>
+                </button>
             </div>
         </div>
     </div>
@@ -495,62 +584,39 @@
         <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
             <div class="flex items-center justify-between">
                 <div>
-                    <h3 class="text-lg font-bold text-slate-900">Kelola Akun Staf &amp; Password</h3>
-                    <p class="text-xs text-slate-500">Daftarkan atau nonaktifkan akun staf Gd.D (Key Admin)</p>
+                    <h3 class="text-base font-bold text-slate-900">Kelola Akun Staf &amp; Password</h3>
+                    <p class="text-xs text-slate-500">Buat atau nonaktifkan akses akun staf Gudang D</p>
                 </div>
                 <button type="button" onclick="closeStaffAccountsModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
 
-            <form onsubmit="addStaffAccountByKeyAdmin(event)" class="space-y-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-                <div class="text-xs font-bold text-slate-700">Tambah Akun Staf Baru</div>
+            <form onsubmit="addStaffAccountByKeyAdmin(event)" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                        <label for="new-staff-name" class="block text-[11px] font-semibold text-slate-600 mb-1">Nama Staf</label>
-                        <input id="new-staff-name" type="text" required placeholder="Contoh: Budi Santoso"
-                            class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                    </div>
-                    <div>
-                        <label for="new-staff-email" class="block text-[11px] font-semibold text-slate-600 mb-1">Email Staf</label>
-                        <input id="new-staff-email" type="email" required placeholder="staf.gdd@perusahaan.com"
-                            class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                    </div>
+                    <input id="new-staff-name" type="text" required placeholder="Nama Lengkap Staf"
+                        class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <input id="new-staff-email" type="email" required placeholder="email.staf@perusahaan.com"
+                        class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                        <label for="new-staff-password" class="block text-[11px] font-semibold text-slate-600 mb-1">Password Awal (Min. 6)</label>
-                        <input id="new-staff-password" type="password" required minlength="6" placeholder="Minimal 6 karakter"
-                            class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                    </div>
-                    <div>
-                        <label for="new-staff-role" class="block text-[11px] font-semibold text-slate-600 mb-1">Role Akses</label>
-                        <select id="new-staff-role"
-                            class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                            <option value="STANDARD">ADMIN (Khusus STOCK OUT)</option>
-                            <option value="KEY_ADMIN">KEY ADMIN (Akses Penuh)</option>
-                        </select>
-                    </div>
+                    <input id="new-staff-password" type="password" required minlength="6" placeholder="Password (min. 6 karakter)"
+                        class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <select id="new-staff-role"
+                        class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="STANDARD">Role: ADMIN (Stock Out)</option>
+                        <option value="KEY_ADMIN">Role: KEY ADMIN (Akses Penuh)</option>
+                    </select>
                 </div>
-                <div class="flex justify-end pt-1">
-                    <button type="submit"
-                        class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition">
-                        <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
-                        <span>Simpan Akun Staf</span>
-                    </button>
-                </div>
+                <button type="submit"
+                    class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition">
+                    + Simpan Akun Staf
+                </button>
             </form>
 
-            <div class="space-y-2">
-                <div class="text-xs font-bold text-slate-700">Daftar Akun Staf Terdaftar</div>
-                <div id="staff-accounts-list" class="space-y-2 max-h-56 overflow-y-auto"></div>
-            </div>
-
-            <div class="flex justify-end pt-1">
-                <button type="button" onclick="closeStaffAccountsModal()"
-                    class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
-                    Tutup
-                </button>
+            <div>
+                <div class="text-xs font-bold text-slate-700 mb-2">Daftar Akun Staf Terdaftar</div>
+                <div id="staff-accounts-list" class="space-y-2 max-h-52 overflow-y-auto"></div>
             </div>
         </div>
     </div>
@@ -562,109 +628,239 @@
         <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div class="flex items-center justify-between">
                 <div>
-                    <h3 class="text-lg font-bold text-slate-900">Daftar Key Admin</h3>
-                    <p class="text-xs text-slate-500">Email yang memiliki hak akses penuh Key Admin Gd.D</p>
+                    <h3 class="text-base font-bold text-slate-900">Daftar Email Key Admin</h3>
+                    <p class="text-xs text-slate-500">Email di daftar ini memiliki hak akses penuh Gudang D</p>
                 </div>
                 <button type="button" onclick="closeKeyAdminModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
 
-            <div class="flex gap-2">
+            <div class="flex items-center gap-2">
                 <input id="new-key-admin-email" type="email" placeholder="email.keyadmin@perusahaan.com"
-                    class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500">
+                    class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500">
                 <button type="button" onclick="registerKeyAdminEmail()"
-                    class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shrink-0 transition">
+                    class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shrink-0">
                     Daftarkan
                 </button>
             </div>
 
             <div id="key-admin-list" class="space-y-2 max-h-52 overflow-y-auto"></div>
+        </div>
+    </div>
 
-            <div class="flex justify-end pt-1">
-                <button type="button" onclick="closeKeyAdminModal()"
-                    class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
-                    Tutup
+    <!-- ========================================================= -->
+    <!-- MODAL 5: KONFIGURASI FIREBASE CLOUD                       -->
+    <!-- ========================================================= -->
+    <div id="firebase-config-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">Setup Firebase Cloud</h3>
+                    <p class="text-xs text-slate-500">Tempelkan objek JSON firebaseConfig dari Firebase Console</p>
+                </div>
+                <button type="button" onclick="closeFirebaseConfigModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <textarea id="firebase-config-textarea" rows="7"
+                placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'
+                class="w-full p-3 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+
+            <div class="flex items-center justify-between gap-2">
+                <button type="button" onclick="resetFirebaseConfig()"
+                    class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold">
+                    Reset Lokal
+                </button>
+                <button type="button" onclick="saveFirebaseConfig()"
+                    class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm">
+                    Simpan &amp; Hubungkan
                 </button>
             </div>
         </div>
     </div>
 
     <!-- ========================================================= -->
-    <!-- MODAL 1: ADD / EDIT ITEM GD.D (KEY ADMIN ONLY)            -->
+    <!-- MODAL 6: PANDUAN INSTAL APLIKASI (ANDROID / IPHONE / PC)  -->
     <!-- ========================================================= -->
-    <div id="item-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
-            <div class="flex items-center justify-between mb-4">
-                <h3 id="item-modal-title" class="text-lg font-bold text-slate-900">Tambah Item Gd.D</h3>
-                <button type="button" onclick="closeItemModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
-                    <i data-lucide="x" class="w-4 h-4"></i>
-                </button>
-            </div>
-            <form id="item-form" onsubmit="saveItemForm(event)" class="space-y-3.5">
-                <input id="item-edit-id" type="hidden">
-                <div>
-                    <label for="item-code" class="block text-xs font-semibold text-slate-700 mb-1">Kode Item Gd.D</label>
-                    <input id="item-code" type="text" required
-                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-                <div>
-                    <label for="item-name" class="block text-xs font-semibold text-slate-700 mb-1">Nama Barang</label>
-                    <input id="item-name" type="text" required placeholder="Contoh: Sarung Tangan Nitril Size L"
-                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-                <div>
-                    <label for="item-unit" class="block text-xs font-semibold text-slate-700 mb-1">Satuan</label>
-                    <input id="item-unit" type="text" value="pcs" required
-                        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-                <div id="item-stock-row">
-                    <div id="item-min-stock-field-group">
-                        <label for="item-min-stock" class="block text-xs font-semibold text-slate-700 mb-1">Batas Minimum</label>
-                        <input id="item-min-stock" type="number" min="0" value="10" required
-                            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+    <div id="pwa-guide-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center">
+                        <i data-lucide="smartphone" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Instal Aplikasi Stock Gd.D</h3>
+                        <p class="text-[11px] text-slate-500">Pasang ikon aplikasi langsung di perangkat Anda</p>
                     </div>
                 </div>
-                <div class="pt-2 flex justify-end gap-2">
-                    <button type="button" onclick="closeItemModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
-                        Batal
-                    </button>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
-                        Simpan Item
-                    </button>
-                </div>
-            </form>
+                <button type="button" onclick="closePwaGuideModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div id="pwa-guide-content" class="space-y-3 text-xs text-slate-700"></div>
+
+            <div class="flex justify-end pt-1">
+                <button type="button" onclick="closePwaGuideModal()"
+                    class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
+                    Mengerti
+                </button>
+            </div>
         </div>
     </div>
 
     <!-- ========================================================= -->
-    <!-- MODAL 2: QR LABEL PREVIEW & PRINT                         -->
+    <!-- MODAL 7: IMPORT / TEMPEL DATABASE STOK DARI EXCEL         -->
     <!-- ========================================================= -->
-    <div id="qr-print-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-        <div class="bg-white rounded-2xl max-w-xs w-full p-6 shadow-2xl border border-slate-200 text-center">
-            <div class="flex items-center justify-between mb-3 no-print">
-                <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Label QR Gd.D</span>
-                <button type="button" onclick="closeQrModal()" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+    <div id="excel-import-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Import / Tempel Database Stok Excel</h3>
+                        <p class="text-[11px] text-slate-500">Unggah file Excel (.xlsx/.xls/.csv) atau Copy-Paste langsung dari tabel Excel</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeExcelImportModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
-            <div id="qr-code-target" class="qr-print-box my-3 flex justify-center"></div>
-            <div id="qr-label-code" class="font-mono font-extrabold text-base text-slate-900 mt-2">GDD-001</div>
-            <div id="qr-label-name" class="text-xs text-slate-600 mt-0.5">Nama Barang</div>
-            <div class="mt-5 flex flex-col gap-2 no-print">
-                <button type="button" onclick="downloadQrLabel()" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
-                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
-                    <span>Unduh QR (.PNG)</span>
-                </button>
-                <div class="flex gap-2">
-                    <button type="button" onclick="closeQrModal()" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
-                        Tutup
+
+            <!-- Baris Upload File & Unduh Template -->
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="text-xs text-slate-600">
+                    <div class="font-bold text-slate-800">Urutan Kolom Excel:</div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">
+                        <span class="font-mono font-semibold text-blue-700">Kode Item</span> |
+                        <span class="font-mono font-semibold text-slate-800">Nama Barang</span> |
+                        <span class="font-mono font-semibold text-slate-800">Satuan</span> |
+                        <span class="font-mono font-semibold text-emerald-700">Stok</span> |
+                        <span class="font-mono font-semibold text-amber-700">Min Stok</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="downloadExcelImportTemplate()"
+                        class="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold flex items-center gap-1.5 transition">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span>Template</span>
                     </button>
-                    <button type="button" onclick="window.print()" class="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5">
-                        <i data-lucide="printer" class="w-3.5 h-3.5"></i>
-                        <span>Cetak Label</span>
+                    <label for="excel-file-upload"
+                        class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5 transition">
+                        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                        <span>Pilih File Excel</span>
+                    </label>
+                    <input id="excel-file-upload" type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelFileUpload(event)">
+                </div>
+            </div>
+
+            <!-- Area Tempel (Paste) Langsung dari Excel -->
+            <div>
+                <div class="flex items-center justify-between mb-1">
+                    <label for="excel-paste-textarea" class="block text-xs font-bold text-slate-700">
+                        Atau Blok &amp; Copy Sel di Excel lalu Tempel (Ctrl+V) di Sini:
+                    </label>
+                    <button type="button" onclick="clearExcelImportPreview()" class="text-[11px] font-semibold text-slate-500 hover:text-rose-600">
+                        Bersihkan
                     </button>
                 </div>
+                <textarea id="excel-paste-textarea" rows="4" oninput="parsePastedExcelText()"
+                    placeholder="Contoh tempel dari Excel (tab-separated):&#10;GDD-001	Sarung Tangan Nitril Size L	box	120	15&#10;GDD-002	Masker Medis 3-Ply	box	250	20"
+                    class="w-full p-3 rounded-xl border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+            </div>
+
+            <!-- Tabel Pratinjau Data Sebelum Disimpan -->
+            <div id="excel-preview-wrapper" class="hidden space-y-2">
+                <div class="flex items-center justify-between">
+                    <span id="excel-preview-count" class="text-xs font-bold text-emerald-700">0 item siap diimpor</span>
+                    <span class="text-[11px] text-slate-500">Kode yang sama akan otomatis diperbarui</span>
+                </div>
+                <div class="border border-slate-200 rounded-xl overflow-hidden max-h-52 overflow-y-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead class="bg-slate-100 text-slate-700 sticky top-0">
+                            <tr>
+                                <th class="py-2 px-2.5 font-bold">Kode</th>
+                                <th class="py-2 px-2.5 font-bold">Nama Barang</th>
+                                <th class="py-2 px-2.5 font-bold">Satuan</th>
+                                <th class="py-2 px-2.5 font-bold text-right">Stok</th>
+                                <th class="py-2 px-2.5 font-bold text-right">Min</th>
+                                <th class="py-2 px-2.5 font-bold text-center">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="excel-preview-tbody" class="divide-y divide-slate-100 bg-white"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <button type="button" onclick="closeExcelImportModal()"
+                    class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
+                    Batal
+                </button>
+                <button id="btn-confirm-excel-import" type="button" onclick="confirmExcelImport()" disabled
+                    class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm flex items-center gap-1.5 transition">
+                    <i data-lucide="check" class="w-4 h-4"></i>
+                    <span>Simpan ke Database Stok</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 8: KONFIRMASI HAPUS ITEM (YES / NO)                 -->
+    <!-- ========================================================= -->
+    <div id="delete-confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 text-center space-y-4">
+            <div class="w-12 h-12 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
+                <i data-lucide="trash-2" class="w-6 h-6"></i>
+            </div>
+            <div class="space-y-1">
+                <h3 class="text-base font-bold text-slate-900">Hapus Item Stok?</h3>
+                <p id="delete-confirm-text" class="text-xs text-slate-600 leading-relaxed">
+                    Apakah Anda yakin ingin menghapus item ini dari database stok Gd.D?
+                </p>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button type="button" onclick="closeDeleteConfirmModal()"
+                    class="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                    No (Batal)
+                </button>
+                <button id="btn-confirm-delete-yes" type="button" onclick="confirmDeleteItemYes()"
+                    class="py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition">
+                    Yes, Hapus
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 9: KONFIRMASI TAMBAH / HAPUS AKUN STAF (YES / NO)   -->
+    <!-- ========================================================= -->
+    <div id="account-confirm-modal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 text-center space-y-4">
+            <div id="account-confirm-icon-box" class="w-12 h-12 mx-auto rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                <i id="account-confirm-icon" data-lucide="user-plus" class="w-6 h-6"></i>
+            </div>
+            <div class="space-y-1">
+                <h3 id="account-confirm-title" class="text-base font-bold text-slate-900">Konfirmasi Akun</h3>
+                <p id="account-confirm-text" class="text-xs text-slate-600 leading-relaxed">
+                    Apakah Anda yakin ingin melanjutkan tindakan ini?
+                </p>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button type="button" onclick="closeAccountConfirmModal()"
+                    class="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                    No (Batal)
+                </button>
+                <button id="btn-confirm-account-yes" type="button" onclick="confirmAccountActionYes()"
+                    class="py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition">
+                    Yes, Lanjutkan
+                </button>
             </div>
         </div>
     </div>
@@ -737,6 +933,10 @@
         let lastScannedAt = 0;
         let txBannerHideTimer = null;
         let txBannerCleanupTimer = null;
+        let deferredInstallPrompt = null;
+        let parsedExcelImportRows = [];
+        let pendingDeleteItemId = null;
+        let pendingAccountAction = null;
 
         function getCurrentRoleNormalized() {
             const rawRole = String(currentUser?.role || '').trim().toUpperCase();
@@ -791,6 +991,8 @@
         window.closeItemModal = closeItemModal;
         window.saveItemForm = saveItemForm;
         window.deleteItemById = deleteItemById;
+        window.closeDeleteConfirmModal = closeDeleteConfirmModal;
+        window.confirmDeleteItemYes = confirmDeleteItemYes;
         window.seedDemoItems = seedDemoItems;
         window.openQrModal = openQrModal;
         window.closeQrModal = closeQrModal;
@@ -803,12 +1005,15 @@
         window.onTxItemChanged = onTxItemChanged;
         window.onTxShiftChanged = onTxShiftChanged;
         window.submitStockTransaction = submitStockTransaction;
+        window.onHistoryPeriodChanged = onHistoryPeriodChanged;
         window.renderHistoryList = renderHistoryList;
         window.exportHistoryToExcel = exportHistoryToExcel;
         window.openStaffAccountsModal = openStaffAccountsModal;
         window.closeStaffAccountsModal = closeStaffAccountsModal;
         window.addStaffAccountByKeyAdmin = addStaffAccountByKeyAdmin;
         window.removeStaffAccountByKeyAdmin = removeStaffAccountByKeyAdmin;
+        window.closeAccountConfirmModal = closeAccountConfirmModal;
+        window.confirmAccountActionYes = confirmAccountActionYes;
         window.openKeyAdminModal = openKeyAdminModal;
         window.closeKeyAdminModal = closeKeyAdminModal;
         window.registerKeyAdminEmail = registerKeyAdminEmail;
@@ -816,6 +1021,148 @@
         window.closeFirebaseConfigModal = closeFirebaseConfigModal;
         window.saveFirebaseConfig = saveFirebaseConfig;
         window.resetFirebaseConfig = resetFirebaseConfig;
+        window.triggerPwaInstall = triggerPwaInstall;
+        window.closePwaGuideModal = closePwaGuideModal;
+        window.openExcelImportModal = openExcelImportModal;
+        window.closeExcelImportModal = closeExcelImportModal;
+        window.downloadExcelImportTemplate = downloadExcelImportTemplate;
+        window.handleExcelFileUpload = handleExcelFileUpload;
+        window.parsePastedExcelText = parsePastedExcelText;
+        window.clearExcelImportPreview = clearExcelImportPreview;
+        window.confirmExcelImport = confirmExcelImport;
+
+        function setupPwaSupport() {
+            try {
+                const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#2563eb"/><rect x="116" y="116" width="110" height="110" rx="18" fill="none" stroke="#ffffff" stroke-width="28"/><rect x="150" y="150" width="42" height="42" rx="6" fill="#ffffff"/><rect x="286" y="116" width="110" height="110" rx="18" fill="none" stroke="#ffffff" stroke-width="28"/><rect x="320" y="150" width="42" height="42" rx="6" fill="#ffffff"/><rect x="116" y="286" width="110" height="110" rx="18" fill="none" stroke="#ffffff" stroke-width="28"/><rect x="150" y="320" width="42" height="42" rx="6" fill="#ffffff"/><rect x="286" y="286" width="46" height="46" rx="8" fill="#ffffff"/><rect x="350" y="286" width="46" height="46" rx="8" fill="#ffffff"/><rect x="286" y="350" width="110" height="46" rx="8" fill="#ffffff"/></svg>`;
+                const iconDataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
+
+                const appleIcon = document.createElement('link');
+                appleIcon.rel = 'apple-touch-icon';
+                appleIcon.href = iconDataUrl;
+                document.head.appendChild(appleIcon);
+
+                const manifestObj = {
+                    name: 'Monitoring Stock Gd.D',
+                    short_name: 'Stock Gd.D',
+                    description: 'Manajemen Stok Gedung D Realtime Multi-User QR',
+                    start_url: window.location.href,
+                    scope: './',
+                    display: 'standalone',
+                    background_color: '#f8fafc',
+                    theme_color: '#2563eb',
+                    icons: [
+                        { src: iconDataUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any' },
+                        { src: iconDataUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any' }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+                const manifestLink = document.createElement('link');
+                manifestLink.rel = 'manifest';
+                manifestLink.href = URL.createObjectURL(manifestBlob);
+                document.head.appendChild(manifestLink);
+
+                if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+                    const swCode = `
+                        self.addEventListener('install', (e) => self.skipWaiting());
+                        self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+                        self.addEventListener('fetch', () => {});
+                    `;
+                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                    navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+                }
+            } catch (_) {}
+
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+            if (isStandalone) {
+                document.getElementById('pwa-install-banner')?.classList.add('hidden');
+                document.getElementById('btn-pwa-install-header')?.classList.add('hidden');
+            }
+
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredInstallPrompt = e;
+                const sub = document.getElementById('pwa-install-subtitle');
+                if (sub) sub.textContent = 'Siap dipasang langsung ke perangkat Anda';
+            });
+
+            window.addEventListener('appinstalled', () => {
+                deferredInstallPrompt = null;
+                document.getElementById('pwa-install-banner')?.classList.add('hidden');
+                document.getElementById('btn-pwa-install-header')?.classList.add('hidden');
+                showToast('Aplikasi Stock Gd.D berhasil terpasang!', 'success');
+            });
+        }
+
+        async function triggerPwaInstall() {
+            if (deferredInstallPrompt) {
+                try {
+                    deferredInstallPrompt.prompt();
+                    const choice = await deferredInstallPrompt.userChoice;
+                    if (choice?.outcome === 'accepted') {
+                        deferredInstallPrompt = null;
+                        document.getElementById('pwa-install-banner')?.classList.add('hidden');
+                        document.getElementById('btn-pwa-install-header')?.classList.add('hidden');
+                    }
+                    return;
+                } catch (_) {}
+            }
+
+            const ua = navigator.userAgent || '';
+            const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+            const isAndroid = /Android/i.test(ua);
+            const guideEl = document.getElementById('pwa-guide-content');
+
+            if (guideEl) {
+                if (isIOS) {
+                    guideEl.innerHTML = `
+                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                            <div class="font-bold text-slate-900">Cara Instal di iPhone / iPad (Safari):</div>
+                            <ol class="list-decimal list-inside space-y-1.5 text-slate-600">
+                                <li>Pastikan link ini dibuka menggunakan browser <strong>Safari</strong>.</li>
+                                <li>Ketuk ikon <strong>Share</strong> (kotak dengan panah ke atas) di bagian bawah layar.</li>
+                                <li>Gulir ke bawah lalu pilih <strong>Add to Home Screen</strong> (Tambah ke Layar Utama).</li>
+                                <li>Ketuk <strong>Add</strong> di pojok kanan atas.</li>
+                            </ol>
+                        </div>
+                    `;
+                } else if (isAndroid) {
+                    guideEl.innerHTML = `
+                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                            <div class="font-bold text-slate-900">Cara Instal di HP Android (Chrome):</div>
+                            <ol class="list-decimal list-inside space-y-1.5 text-slate-600">
+                                <li>Buka link aplikasi ini menggunakan browser <strong>Google Chrome</strong>.</li>
+                                <li>Ketuk ikon <strong>titik tiga (⋮)</strong> di pojok kanan atas browser.</li>
+                                <li>Pilih menu <strong>Instal aplikasi</strong> atau <strong>Tambahkan ke layar utama</strong>.</li>
+                                <li>Konfirmasi <strong>Instal</strong> hingga ikon muncul di layar utama.</li>
+                            </ol>
+                        </div>
+                    `;
+                } else {
+                    guideEl.innerHTML = `
+                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                            <div class="font-bold text-slate-900">Cara Instal di HP &amp; Komputer:</div>
+                            <ul class="list-disc list-inside space-y-1.5 text-slate-600">
+                                <li><strong>Android (Chrome):</strong> Ketuk menu <strong>⋮</strong> di pojok kanan atas → pilih <strong>Instal aplikasi</strong>.</li>
+                                <li><strong>iPhone / iPad (Safari):</strong> Ketuk ikon <strong>Share</strong> → pilih <strong>Add to Home Screen</strong>.</li>
+                                <li><strong>Komputer (Chrome / Edge):</strong> Klik ikon <strong>Instal (⊕)</strong> di sisi kanan bilah alamat URL.</li>
+                            </ul>
+                        </div>
+                    `;
+                }
+            }
+
+            const modal = document.getElementById('pwa-guide-modal');
+            modal?.classList.remove('hidden');
+            modal?.classList.add('flex');
+            refreshIcons();
+        }
+
+        function closePwaGuideModal() {
+            const modal = document.getElementById('pwa-guide-modal');
+            modal?.classList.add('hidden');
+            modal?.classList.remove('flex');
+        }
 
         function refreshIcons() {
             if (window.lucide && typeof window.lucide.createIcons === 'function') {
@@ -859,9 +1206,61 @@
             } catch (_) {}
         }
 
+        function sortTransactionsChronological(list) {
+            if (!Array.isArray(list)) return [];
+            return [...list].sort((a, b) => {
+                const timeA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+                const timeB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+                if (timeA !== timeB) return timeA - timeB;
+                return String(a?.id || '').localeCompare(String(b?.id || ''));
+            });
+        }
+
+        function getLocalDateKey(isoOrDate) {
+            const dt = isoOrDate ? new Date(isoOrDate) : new Date();
+            if (isNaN(dt.getTime())) return '';
+            const yyyy = dt.getFullYear();
+            const mm = String(dt.getMonth() + 1).padStart(2, '0');
+            const dd = String(dt.getDate()).padStart(2, '0');
+            return `${yyyy}-${mm}-${dd}`;
+        }
+
+        function onHistoryPeriodChanged() {
+            const period = document.getElementById('filter-tx-period')?.value || 'TODAY';
+            const dateInput = document.getElementById('filter-tx-date');
+            if (dateInput) {
+                if (period === 'DATE') {
+                    if (!dateInput.value) dateInput.value = getLocalDateKey(new Date());
+                    dateInput.classList.remove('hidden');
+                } else {
+                    dateInput.classList.add('hidden');
+                }
+            }
+            renderHistoryList();
+        }
+
+        function getFilteredTransactions() {
+            const period = document.getElementById('filter-tx-period')?.value || 'TODAY';
+            const pickedDate = document.getElementById('filter-tx-date')?.value || getLocalDateKey(new Date());
+            const filterType = document.getElementById('filter-tx-type')?.value || 'ALL';
+            const todayKey = getLocalDateKey(new Date());
+
+            const safeTxList = sortTransactionsChronological(Array.isArray(transactions) ? transactions : []);
+            const byDateList = safeTxList.filter(tx => {
+                if (!tx) return false;
+                if (period === 'ALL') return true;
+                const txDateKey = getLocalDateKey(tx.createdAt);
+                if (period === 'DATE') return txDateKey === pickedDate;
+                return txDateKey === todayKey;
+            });
+
+            const finalList = byDateList.filter(tx => filterType === 'ALL' || tx.type === filterType);
+            return { byDateList, finalList, period, pickedDate, todayKey };
+        }
+
         function loadLocalState() {
             stockItems = readJsonStorage(STORAGE_KEYS.ITEMS, []);
-            transactions = readJsonStorage(STORAGE_KEYS.TXS, []);
+            transactions = sortTransactionsChronological(readJsonStorage(STORAGE_KEYS.TXS, []));
             staffAccounts = readJsonStorage(STORAGE_KEYS.STAFF_ACCOUNTS, []);
             revokedEmails = readJsonStorage(STORAGE_KEYS.REVOKED_EMAILS, []);
             const savedKeyAdmins = readJsonStorage(STORAGE_KEYS.KEY_ADMIN_EMAILS, []);
@@ -1148,6 +1547,7 @@
 
             document.getElementById('btn-manage-staff')?.classList.toggle('hidden', !keyAdmin);
             document.getElementById('btn-key-admin')?.classList.toggle('hidden', !keyAdmin);
+            document.getElementById('btn-import-excel')?.classList.toggle('hidden', !keyAdmin);
             document.getElementById('btn-add-item')?.classList.toggle('hidden', !keyAdmin);
             document.getElementById('btn-seed-demo')?.classList.toggle('hidden', !keyAdmin);
 
@@ -1460,6 +1860,52 @@
             }
 
             const target = stockItems.find(i => i.id === itemId);
+            if (!target) {
+                showToast('Item tidak ditemukan.', 'error');
+                return;
+            }
+
+            pendingDeleteItemId = itemId;
+            const textEl = document.getElementById('delete-confirm-text');
+            if (textEl) {
+                textEl.innerHTML = `Apakah Anda yakin ingin menghapus <strong class="font-mono text-slate-900">[${escapeHtml(target.code)}]</strong> <strong class="text-slate-900">${escapeHtml(target.name)}</strong>?`;
+            }
+
+            const modal = document.getElementById('delete-confirm-modal');
+            modal?.classList.remove('hidden');
+            modal?.classList.add('flex');
+            refreshIcons();
+        }
+
+        function closeDeleteConfirmModal() {
+            pendingDeleteItemId = null;
+            const modal = document.getElementById('delete-confirm-modal');
+            modal?.classList.add('hidden');
+            modal?.classList.remove('flex');
+        }
+
+        async function confirmDeleteItemYes() {
+            if (!isKeyAdmin()) {
+                closeDeleteConfirmModal();
+                showToast('Akses ditolak: hanya Key Admin yang dapat menghapus item.', 'error');
+                return;
+            }
+
+            const itemId = pendingDeleteItemId;
+            if (!itemId) {
+                closeDeleteConfirmModal();
+                return;
+            }
+
+            const target = stockItems.find(i => i.id === itemId);
+            const yesBtn = document.getElementById('btn-confirm-delete-yes');
+            const prevText = yesBtn ? yesBtn.textContent : 'Yes, Hapus';
+
+            if (yesBtn) {
+                yesBtn.disabled = true;
+                yesBtn.textContent = 'Menghapus...';
+            }
+
             try {
                 if (isFirebaseReady && db) {
                     await deleteDoc(doc(db, 'gdd_stock_items', itemId));
@@ -1469,10 +1915,16 @@
                     renderStockList();
                     populateTxItemSelect();
                 }
+                closeDeleteConfirmModal();
                 showToast(`Item ${target?.code || ''} dihapus.`, 'success');
             } catch (err) {
                 console.error('Delete item error:', err);
                 showToast(`Gagal menghapus item: ${err?.message || err}`, 'error');
+            } finally {
+                if (yesBtn) {
+                    yesBtn.disabled = false;
+                    yesBtn.textContent = prevText;
+                }
             }
         }
 
@@ -1515,6 +1967,258 @@
             } catch (err) {
                 console.error('Seed demo error:', err);
                 showToast(`Gagal memuat data contoh: ${err?.message || err}`, 'error');
+            }
+        }
+
+        function openExcelImportModal() {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: hanya Key Admin yang dapat mengimpor database stok.', 'error');
+                return;
+            }
+            clearExcelImportPreview();
+            const modal = document.getElementById('excel-import-modal');
+            modal?.classList.remove('hidden');
+            modal?.classList.add('flex');
+            refreshIcons();
+        }
+
+        function closeExcelImportModal() {
+            const modal = document.getElementById('excel-import-modal');
+            modal?.classList.add('hidden');
+            modal?.classList.remove('flex');
+        }
+
+        function clearExcelImportPreview() {
+            parsedExcelImportRows = [];
+            const ta = document.getElementById('excel-paste-textarea');
+            const fileInput = document.getElementById('excel-file-upload');
+            const wrapper = document.getElementById('excel-preview-wrapper');
+            const tbody = document.getElementById('excel-preview-tbody');
+            const confirmBtn = document.getElementById('btn-confirm-excel-import');
+
+            if (ta) ta.value = '';
+            if (fileInput) fileInput.value = '';
+            if (tbody) tbody.innerHTML = '';
+            wrapper?.classList.add('hidden');
+            if (confirmBtn) confirmBtn.disabled = true;
+        }
+
+        function downloadExcelImportTemplate() {
+            if (!window.XLSX) {
+                showToast('Library Excel belum siap.', 'error');
+                return;
+            }
+            const templateRows = [
+                ['Kode Item', 'Nama Barang', 'Satuan', 'Stok', 'Min Stok'],
+                ['GDD-001', 'Sarung Tangan Nitril Size L', 'box', 100, 15],
+                ['GDD-002', 'Masker Medis 3-Ply', 'box', 200, 20],
+                ['GDD-003', 'Lakban Bening 48mm', 'roll', 150, 25]
+            ];
+            const ws = window.XLSX.utils.aoa_to_sheet(templateRows);
+            ws['!cols'] = [{ wch: 14 }, { wch: 34 }, { wch: 12 }, { wch: 12 }, { wch: 12 }];
+            const wb = window.XLSX.utils.book_new();
+            window.XLSX.utils.book_append_sheet(wb, ws, 'Template Stok Gd.D');
+            window.XLSX.writeFile(wb, 'Template-Database-Stock-GdD.xlsx');
+            showToast('Template Excel berhasil diunduh.', 'success');
+        }
+
+        function normalizeImportedMatrix(matrix) {
+            if (!Array.isArray(matrix) || matrix.length === 0) return [];
+            const headerKeywords = ['kode', 'code', 'nama', 'barang', 'item', 'satuan', 'unit', 'stok', 'stock', 'qty'];
+            let startIdx = 0;
+            const firstRowStr = (matrix[0] || []).map(c => String(c ?? '').trim().toLowerCase()).join(' ');
+            if (headerKeywords.some(kw => firstRowStr.includes(kw))) {
+                startIdx = 1;
+            }
+
+            const dedupMap = new Map();
+            let autoSeq = stockItems.length + 1;
+
+            for (let i = startIdx; i < matrix.length; i++) {
+                const cols = (matrix[i] || []).map(c => String(c ?? '').trim());
+                if (cols.every(c => !c)) continue;
+
+                let code = '';
+                let name = '';
+                let unit = 'pcs';
+                let stock = 0;
+                let minStock = 10;
+
+                if (cols.length >= 2) {
+                    code = cols[0].toUpperCase();
+                    name = cols[1];
+                    if (cols[2]) unit = cols[2];
+                    if (cols[3] !== undefined && cols[3] !== '') {
+                        const parsedStock = parseFloat(cols[3].replace(/[^0-9.-]/g, ''));
+                        if (!isNaN(parsedStock)) stock = Math.max(0, Math.round(parsedStock));
+                    }
+                    if (cols[4] !== undefined && cols[4] !== '') {
+                        const parsedMin = parseFloat(cols[4].replace(/[^0-9.-]/g, ''));
+                        if (!isNaN(parsedMin)) minStock = Math.max(0, Math.round(parsedMin));
+                    }
+                } else {
+                    name = cols[0];
+                    code = `GDD-${String(autoSeq++).padStart(3, '0')}`;
+                }
+
+                if (!code && name) {
+                    code = `GDD-${String(autoSeq++).padStart(3, '0')}`;
+                }
+                if (!code || !name) continue;
+
+                const existing = stockItems.find(item => String(item.code || '').trim().toUpperCase() === code);
+                dedupMap.set(code, {
+                    code,
+                    name,
+                    unit: unit || 'pcs',
+                    stock,
+                    minStock,
+                    existingId: existing ? existing.id : null
+                });
+            }
+
+            return Array.from(dedupMap.values());
+        }
+
+        function renderExcelImportPreview(rows) {
+            parsedExcelImportRows = rows;
+            const wrapper = document.getElementById('excel-preview-wrapper');
+            const countEl = document.getElementById('excel-preview-count');
+            const tbody = document.getElementById('excel-preview-tbody');
+            const confirmBtn = document.getElementById('btn-confirm-excel-import');
+
+            if (!wrapper || !tbody || !confirmBtn) return;
+
+            if (rows.length === 0) {
+                wrapper.classList.add('hidden');
+                tbody.innerHTML = '';
+                confirmBtn.disabled = true;
+                return;
+            }
+
+            if (countEl) countEl.textContent = `${rows.length} item siap diimpor ke database`;
+            tbody.innerHTML = rows.map(row => `
+                <tr>
+                    <td class="py-1.5 px-2.5 font-mono font-bold text-blue-700">${escapeHtml(row.code)}</td>
+                    <td class="py-1.5 px-2.5 font-medium text-slate-900">${escapeHtml(row.name)}</td>
+                    <td class="py-1.5 px-2.5 text-slate-600">${escapeHtml(row.unit)}</td>
+                    <td class="py-1.5 px-2.5 text-right font-bold text-slate-900">${row.stock}</td>
+                    <td class="py-1.5 px-2.5 text-right text-slate-600">${row.minStock}</td>
+                    <td class="py-1.5 px-2.5 text-center">
+                        ${row.existingId
+                            ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Update</span>'
+                            : '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Baru</span>'}
+                    </td>
+                </tr>
+            `).join('');
+
+            wrapper.classList.remove('hidden');
+            confirmBtn.disabled = false;
+        }
+
+        function parsePastedExcelText() {
+            const raw = String(document.getElementById('excel-paste-textarea')?.value || '');
+            if (!raw.trim()) {
+                renderExcelImportPreview([]);
+                return;
+            }
+            const lines = raw.split(/\r?\n/).filter(l => l.trim().length > 0);
+            const matrix = lines.map(line => {
+                if (line.includes('\t')) return line.split('\t');
+                if (line.includes(';')) return line.split(';');
+                return line.split(',');
+            });
+            renderExcelImportPreview(normalizeImportedMatrix(matrix));
+        }
+
+        async function handleExcelFileUpload(event) {
+            const file = event?.target?.files?.[0];
+            if (!file) return;
+
+            if (!window.XLSX) {
+                showToast('Library pembaca Excel belum dimuat.', 'error');
+                return;
+            }
+
+            try {
+                const buffer = await file.arrayBuffer();
+                const wb = window.XLSX.read(buffer, { type: 'array' });
+                const firstSheetName = wb.SheetNames[0];
+                const ws = wb.Sheets[firstSheetName];
+                const matrix = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+                const rows = normalizeImportedMatrix(matrix);
+                renderExcelImportPreview(rows);
+
+                if (rows.length === 0) {
+                    showToast('Tidak ditemukan baris data valid di file Excel tersebut.', 'error');
+                } else {
+                    showToast(`Berhasil membaca ${rows.length} baris dari ${file.name}.`, 'success');
+                }
+            } catch (err) {
+                console.error('Excel read error:', err);
+                showToast(`Gagal membaca file Excel: ${err?.message || err}`, 'error');
+            }
+        }
+
+        async function confirmExcelImport() {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: hanya Key Admin.', 'error');
+                return;
+            }
+            if (!Array.isArray(parsedExcelImportRows) || parsedExcelImportRows.length === 0) {
+                showToast('Belum ada data Excel yang siap disimpan.', 'error');
+                return;
+            }
+
+            const confirmBtn = document.getElementById('btn-confirm-excel-import');
+            const prevHtml = confirmBtn ? confirmBtn.innerHTML : '';
+            if (confirmBtn) {
+                confirmBtn.disabled = true;
+                confirmBtn.innerHTML = '<span class="animate-spin inline-block w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full"></span> Menyimpan...';
+            }
+
+            try {
+                let savedCount = 0;
+                for (const row of parsedExcelImportRows) {
+                    const docId = row.existingId || `item_${row.code.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Date.now()}_${savedCount}`;
+                    const payload = {
+                        id: docId,
+                        code: row.code,
+                        name: row.name,
+                        unit: row.unit,
+                        stock: row.stock,
+                        minStock: row.minStock,
+                        updatedAt: new Date().toISOString()
+                    };
+
+                    if (isFirebaseReady && db) {
+                        await setDoc(doc(db, 'gdd_stock_items', docId), payload, { merge: true });
+                    } else {
+                        const idx = stockItems.findIndex(i => i.id === docId || String(i.code || '').toUpperCase() === row.code);
+                        if (idx >= 0) stockItems[idx] = payload;
+                        else stockItems.push(payload);
+                    }
+                    savedCount++;
+                }
+
+                if (!isFirebaseReady || !db) {
+                    stockItems.sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
+                    writeJsonStorage(STORAGE_KEYS.ITEMS, stockItems);
+                    renderStockList();
+                    populateTxItemSelect();
+                }
+
+                closeExcelImportModal();
+                showToast(`${savedCount} item stok dari Excel berhasil masuk ke database!`, 'success');
+            } catch (err) {
+                console.error('Confirm Excel import error:', err);
+                showToast(`Gagal mengimpor data Excel: ${err?.message || err}`, 'error');
+            } finally {
+                if (confirmBtn) {
+                    confirmBtn.disabled = false;
+                    confirmBtn.innerHTML = prevHtml;
+                    refreshIcons();
+                }
             }
         }
 
@@ -2069,7 +2773,8 @@
                     item.updatedAt = new Date().toISOString();
                     writeJsonStorage(STORAGE_KEYS.ITEMS, stockItems);
 
-                    transactions.unshift(txRecord);
+                    transactions.push(txRecord);
+                    transactions = sortTransactionsChronological(transactions);
                     writeJsonStorage(STORAGE_KEYS.TXS, transactions);
 
                     renderStockList();
@@ -2099,37 +2804,40 @@
 
         function renderHistoryList() {
             const container = document.getElementById('history-list-container');
-            const filterType = document.getElementById('filter-tx-type')?.value || 'ALL';
             if (!container) return;
 
-            const safeTxList = Array.isArray(transactions) ? transactions : [];
-            const totalIn = safeTxList.filter(tx => tx && tx.type === 'IN').length;
-            const totalOut = safeTxList.filter(tx => tx && tx.type === 'OUT').length;
+            const { byDateList, finalList, period, pickedDate } = getFilteredTransactions();
+            const totalIn = byDateList.filter(tx => tx && tx.type === 'IN').length;
+            const totalOut = byDateList.filter(tx => tx && tx.type === 'OUT').length;
 
             const statTotal = document.getElementById('hist-stat-total');
             const statIn = document.getElementById('hist-stat-in');
             const statOut = document.getElementById('hist-stat-out');
-            if (statTotal) statTotal.textContent = String(safeTxList.length);
+            if (statTotal) statTotal.textContent = String(byDateList.length);
             if (statIn) statIn.textContent = String(totalIn);
             if (statOut) statOut.textContent = String(totalOut);
 
-            const list = safeTxList.filter(tx => tx && (filterType === 'ALL' || tx.type === filterType));
+            const emptySubtitle = period === 'TODAY'
+                ? 'Belum ada transaksi tercatat pada hari ini. Ubah filter ke "Semua Riwayat" untuk melihat hari sebelumnya.'
+                : period === 'DATE'
+                    ? `Tidak ada transaksi pada tanggal ${pickedDate}.`
+                    : 'Transaksi stok masuk/keluar akan muncul otomatis di sini.';
 
-            if (list.length === 0) {
+            if (finalList.length === 0) {
                 container.innerHTML = `
                     <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
                         <div class="w-11 h-11 mx-auto rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
                             <i data-lucide="clipboard-list" class="w-5 h-5"></i>
                         </div>
-                        <p class="text-sm font-bold text-slate-800">Belum ada riwayat transaksi</p>
-                        <p class="text-xs text-slate-500">Transaksi stok masuk/keluar akan muncul otomatis di sini.</p>
+                        <p class="text-sm font-bold text-slate-800">Tidak ada riwayat transaksi ditampilkan</p>
+                        <p class="text-xs text-slate-500">${escapeHtml(emptySubtitle)}</p>
                     </div>
                 `;
                 refreshIcons();
                 return;
             }
 
-            container.innerHTML = list.map(tx => {
+            container.innerHTML = finalList.map((tx, idx) => {
                 const isIn = tx.type === 'IN';
                 const badgeClass = isIn
                     ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
@@ -2143,6 +2851,7 @@
                     <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                         <div class="space-y-1">
                             <div class="flex items-center gap-2 flex-wrap">
+                                <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">#${idx + 1}</span>
                                 <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${badgeClass}">${qtyPrefix}${tx.qty} ${escapeHtml(tx.unit || 'pcs')} (${tx.type})</span>
                                 <span class="font-mono text-xs font-bold text-blue-700">${escapeHtml(tx.itemCode)}</span>
                                 <span class="text-xs font-bold text-slate-900">${escapeHtml(tx.itemName)}</span>
@@ -2168,14 +2877,18 @@
                     return;
                 }
 
-                const filterType = document.getElementById('filter-tx-type')?.value || 'ALL';
-                const safeTxList = Array.isArray(transactions) ? transactions : [];
-                const filteredList = safeTxList.filter(tx => tx && (filterType === 'ALL' || tx.type === filterType));
+                const { finalList: filteredList, period, pickedDate, todayKey } = getFilteredTransactions();
 
                 if (filteredList.length === 0) {
-                    showToast('Tidak ada data riwayat transaksi untuk di-export.', 'error');
+                    showToast('Tidak ada data riwayat transaksi pada filter aktif untuk di-export.', 'error');
                     return;
                 }
+
+                const periodDesc = period === 'TODAY'
+                    ? `Hari Ini (${todayKey})`
+                    : period === 'DATE'
+                        ? `Tanggal ${pickedDate}`
+                        : 'Semua Riwayat';
 
                 const printedAt = new Date().toLocaleString('id-ID', {
                     day: 'numeric',
@@ -2187,7 +2900,7 @@
 
                 const wsData = [
                     ['LAPORAN RIWAYAT TRANSAKSI STOK GEDUNG D (GD.D)'],
-                    [`Dicetak pada: ${printedAt} • Total Transaksi: ${filteredList.length}`],
+                    [`Periode: ${periodDesc} • Dicetak pada: ${printedAt} • Total Transaksi: ${filteredList.length}`],
                     [],
                     [
                         'No',
@@ -2386,6 +3099,137 @@
             modal?.classList.remove('flex');
         }
 
+        function openAccountConfirmModal({ type, title, htmlMessage, yesLabel, payload }) {
+            pendingAccountAction = { type, payload };
+            const modal = document.getElementById('account-confirm-modal');
+            const iconBox = document.getElementById('account-confirm-icon-box');
+            const iconEl = document.getElementById('account-confirm-icon');
+            const titleEl = document.getElementById('account-confirm-title');
+            const textEl = document.getElementById('account-confirm-text');
+            const yesBtn = document.getElementById('btn-confirm-account-yes');
+
+            const isRemove = type === 'REMOVE_STAFF';
+            if (iconBox) {
+                iconBox.className = isRemove
+                    ? 'w-12 h-12 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center'
+                    : 'w-12 h-12 mx-auto rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center';
+            }
+            if (iconEl) {
+                iconEl.setAttribute('data-lucide', isRemove ? 'user-x' : 'user-plus');
+            }
+            if (titleEl) titleEl.textContent = title;
+            if (textEl) textEl.innerHTML = htmlMessage;
+            if (yesBtn) {
+                yesBtn.textContent = yesLabel || 'Yes';
+                yesBtn.className = isRemove
+                    ? 'py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition'
+                    : 'py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition';
+            }
+
+            modal?.classList.remove('hidden');
+            modal?.classList.add('flex');
+            refreshIcons();
+        }
+
+        function closeAccountConfirmModal() {
+            pendingAccountAction = null;
+            const modal = document.getElementById('account-confirm-modal');
+            modal?.classList.add('hidden');
+            modal?.classList.remove('flex');
+        }
+
+        async function confirmAccountActionYes() {
+            if (!isKeyAdmin()) {
+                closeAccountConfirmModal();
+                showToast('Akses ditolak: hanya Key Admin.', 'error');
+                return;
+            }
+
+            const action = pendingAccountAction;
+            if (!action) {
+                closeAccountConfirmModal();
+                return;
+            }
+
+            const yesBtn = document.getElementById('btn-confirm-account-yes');
+            const prevText = yesBtn ? yesBtn.textContent : 'Yes';
+            if (yesBtn) {
+                yesBtn.disabled = true;
+                yesBtn.textContent = 'Memproses...';
+            }
+
+            try {
+                if (action.type === 'ADD_STAFF') {
+                    const { name, email, role } = action.payload;
+                    if (revokedEmails.includes(email)) {
+                        revokedEmails = revokedEmails.filter(e => e !== email);
+                        await persistRevokedEmails();
+                    }
+
+                    if (role === 'KEY_ADMIN' && !registeredKeyAdminEmails.includes(email)) {
+                        registeredKeyAdminEmails.push(email);
+                        await persistKeyAdminEmails();
+                        renderKeyAdminList();
+                    }
+
+                    const docId = makeStaffDocId(email);
+                    const newAccount = {
+                        id: docId,
+                        name,
+                        email,
+                        role,
+                        hasPassword: true,
+                        createdBy: getActiveUserEmail(),
+                        updatedAt: new Date().toISOString()
+                    };
+
+                    const existingIdx = staffAccounts.findIndex(acc => String(acc.email || '').trim().toLowerCase() === email);
+                    if (existingIdx >= 0) {
+                        staffAccounts[existingIdx] = { ...staffAccounts[existingIdx], ...newAccount };
+                    } else {
+                        staffAccounts.push(newAccount);
+                    }
+
+                    await persistStaffAccounts();
+                    renderStaffAccountsList();
+
+                    const nameInput = document.getElementById('new-staff-name');
+                    const emailInput = document.getElementById('new-staff-email');
+                    const passwordInput = document.getElementById('new-staff-password');
+                    const roleInput = document.getElementById('new-staff-role');
+                    if (nameInput) nameInput.value = '';
+                    if (emailInput) emailInput.value = '';
+                    if (passwordInput) passwordInput.value = '';
+                    if (roleInput) roleInput.value = 'STANDARD';
+
+                    closeAccountConfirmModal();
+                    showToast(`Akun staf ${email} berhasil disimpan.`, 'success');
+                } else if (action.type === 'REMOVE_STAFF') {
+                    const { email: normalized } = action.payload;
+                    if (!revokedEmails.includes(normalized)) {
+                        revokedEmails.push(normalized);
+                        await persistRevokedEmails();
+                    }
+                    staffAccounts = staffAccounts.filter(acc => String(acc.email || '').trim().toLowerCase() !== normalized);
+                    writeJsonStorage(STORAGE_KEYS.STAFF_ACCOUNTS, staffAccounts);
+                    if (isFirebaseReady && db) {
+                        await deleteDoc(doc(db, 'gdd_staff_accounts', makeStaffDocId(normalized)));
+                    }
+                    renderStaffAccountsList();
+                    closeAccountConfirmModal();
+                    showToast(`Akun ${normalized} berhasil dihapus/dinonaktifkan.`, 'success');
+                }
+            } catch (err) {
+                console.error('confirmAccountActionYes error:', err);
+                showToast(`Gagal memproses akun: ${err?.message || err}`, 'error');
+            } finally {
+                if (yesBtn) {
+                    yesBtn.disabled = false;
+                    yesBtn.textContent = prevText;
+                }
+            }
+        }
+
         async function addStaffAccountByKeyAdmin(event) {
             event.preventDefault();
             if (!isKeyAdmin()) {
@@ -2408,49 +3252,14 @@
                 return;
             }
 
-            try {
-                if (revokedEmails.includes(email)) {
-                    revokedEmails = revokedEmails.filter(e => e !== email);
-                    await persistRevokedEmails();
-                }
-
-                if (role === 'KEY_ADMIN' && !registeredKeyAdminEmails.includes(email)) {
-                    registeredKeyAdminEmails.push(email);
-                    await persistKeyAdminEmails();
-                    renderKeyAdminList();
-                }
-
-                const docId = makeStaffDocId(email);
-                const newAccount = {
-                    id: docId,
-                    name,
-                    email,
-                    role,
-                    hasPassword: true,
-                    createdBy: getActiveUserEmail(),
-                    updatedAt: new Date().toISOString()
-                };
-
-                const existingIdx = staffAccounts.findIndex(acc => String(acc.email || '').trim().toLowerCase() === email);
-                if (existingIdx >= 0) {
-                    staffAccounts[existingIdx] = { ...staffAccounts[existingIdx], ...newAccount };
-                } else {
-                    staffAccounts.push(newAccount);
-                }
-
-                await persistStaffAccounts();
-                renderStaffAccountsList();
-
-                if (nameInput) nameInput.value = '';
-                if (emailInput) emailInput.value = '';
-                if (passwordInput) passwordInput.value = '';
-                if (roleInput) roleInput.value = 'STANDARD';
-
-                showToast(`Akun staf ${email} berhasil disimpan.`, 'success');
-            } catch (err) {
-                console.error('addStaffAccountByKeyAdmin error:', err);
-                showToast(`Gagal menyimpan akun staf: ${err?.message || err}`, 'error');
-            }
+            const roleLabel = role === 'KEY_ADMIN' ? 'KEY ADMIN' : 'ADMIN';
+            openAccountConfirmModal({
+                type: 'ADD_STAFF',
+                title: 'Tambah Akun Staf?',
+                htmlMessage: `Simpan akun baru untuk <strong class="text-slate-900">${escapeHtml(name)}</strong> (<span class="font-mono text-slate-900">${escapeHtml(email)}</span>) dengan role <strong>${roleLabel}</strong>?`,
+                yesLabel: 'Yes, Tambah',
+                payload: { name, email, role }
+            });
         }
 
         async function removeStaffAccountByKeyAdmin(emailToRemove) {
@@ -2466,22 +3275,16 @@
                 return;
             }
 
-            try {
-                if (!revokedEmails.includes(normalized)) {
-                    revokedEmails.push(normalized);
-                    await persistRevokedEmails();
-                }
-                staffAccounts = staffAccounts.filter(acc => String(acc.email || '').trim().toLowerCase() !== normalized);
-                writeJsonStorage(STORAGE_KEYS.STAFF_ACCOUNTS, staffAccounts);
-                if (isFirebaseReady && db) {
-                    await deleteDoc(doc(db, 'gdd_staff_accounts', makeStaffDocId(normalized)));
-                }
-                renderStaffAccountsList();
-                showToast(`Akses akun ${normalized} telah dinonaktifkan.`, 'success');
-            } catch (err) {
-                console.error('removeStaffAccountByKeyAdmin error:', err);
-                showToast(`Gagal menonaktifkan akun: ${err?.message || err}`, 'error');
-            }
+            const targetAcc = staffAccounts.find(acc => String(acc.email || '').trim().toLowerCase() === normalized);
+            const displayLabel = targetAcc?.name ? `${escapeHtml(targetAcc.name)} (<span class="font-mono text-slate-900">${escapeHtml(normalized)}</span>)` : `<span class="font-mono text-slate-900">${escapeHtml(normalized)}</span>`;
+
+            openAccountConfirmModal({
+                type: 'REMOVE_STAFF',
+                title: 'Hapus Akun Staf?',
+                htmlMessage: `Apakah Anda yakin ingin menghapus dan menonaktifkan akses akun ${displayLabel}?`,
+                yesLabel: 'Yes, Hapus',
+                payload: { email: normalized }
+            });
         }
 
         function openKeyAdminModal() {
@@ -2649,11 +3452,11 @@
                     populateTxItemSelect();
                 }, (err) => console.warn('Items snapshot error:', err));
 
-                const txQuery = query(collection(db, 'gdd_stock_transactions'), orderBy('createdAt', 'desc'), limit(200));
+                const txQuery = query(collection(db, 'gdd_stock_transactions'), orderBy('createdAt', 'asc'));
                 unsubTxs = onSnapshot(txQuery, (snap) => {
                     const list = [];
                     snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-                    transactions = list;
+                    transactions = sortTransactionsChronological(list);
                     writeJsonStorage(STORAGE_KEYS.TXS, transactions);
                     renderHistoryList();
                 }, (err) => {
@@ -2771,6 +3574,7 @@
         }
 
         loadLocalState();
+        setupPwaSupport();
         setAuthMode();
         onTxShiftChanged();
         bindHeaderActionButtons();
