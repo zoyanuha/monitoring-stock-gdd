@@ -885,8 +885,7 @@
             deleteDoc,
             onSnapshot,
             query,
-            orderBy,
-            limit
+            orderBy
         } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
         const DEFAULT_KEY_ADMIN_EMAILS = [
@@ -1031,29 +1030,92 @@
         window.clearExcelImportPreview = clearExcelImportPreview;
         window.confirmExcelImport = confirmExcelImport;
 
+        function generatePwaPngIconDataUrl(size) {
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return '';
+
+                const pad = Math.round(size * 0.04);
+                const r = Math.round(size * 0.22);
+                ctx.fillStyle = '#2563eb';
+                ctx.beginPath();
+                ctx.roundRect(pad, pad, size - pad * 2, size - pad * 2, r);
+                ctx.fill();
+
+                ctx.strokeStyle = '#ffffff';
+                ctx.fillStyle = '#ffffff';
+                const strokeW = Math.max(4, Math.round(size * 0.055));
+                ctx.lineWidth = strokeW;
+
+                const boxSize = Math.round(size * 0.21);
+                const innerSize = Math.round(size * 0.08);
+                const corners = [
+                    [Math.round(size * 0.23), Math.round(size * 0.23)],
+                    [Math.round(size * 0.56), Math.round(size * 0.23)],
+                    [Math.round(size * 0.23), Math.round(size * 0.56)]
+                ];
+
+                corners.forEach(([x, y]) => {
+                    ctx.beginPath();
+                    ctx.roundRect(x, y, boxSize, boxSize, Math.round(size * 0.035));
+                    ctx.stroke();
+
+                    const ix = x + Math.round((boxSize - innerSize) / 2);
+                    const iy = y + Math.round((boxSize - innerSize) / 2);
+                    ctx.beginPath();
+                    ctx.roundRect(ix, iy, innerSize, innerSize, Math.round(size * 0.015));
+                    ctx.fill();
+                });
+
+                const dotSize = Math.round(size * 0.09);
+                ctx.beginPath();
+                ctx.roundRect(Math.round(size * 0.56), Math.round(size * 0.56), dotSize, dotSize, 4);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.roundRect(Math.round(size * 0.68), Math.round(size * 0.56), dotSize, dotSize, 4);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.roundRect(Math.round(size * 0.56), Math.round(size * 0.68), dotSize * 2 + Math.round(size * 0.03), dotSize, 4);
+                ctx.fill();
+
+                return canvas.toDataURL('image/png');
+            } catch (_) {
+                return '';
+            }
+        }
+
         function setupPwaSupport() {
             try {
-                const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#2563eb"/><rect x="116" y="116" width="110" height="110" rx="18" fill="none" stroke="#ffffff" stroke-width="28"/><rect x="150" y="150" width="42" height="42" rx="6" fill="#ffffff"/><rect x="286" y="116" width="110" height="110" rx="18" fill="none" stroke="#ffffff" stroke-width="28"/><rect x="320" y="150" width="42" height="42" rx="6" fill="#ffffff"/><rect x="116" y="286" width="110" height="110" rx="18" fill="none" stroke="#ffffff" stroke-width="28"/><rect x="150" y="320" width="42" height="42" rx="6" fill="#ffffff"/><rect x="286" y="286" width="46" height="46" rx="8" fill="#ffffff"/><rect x="350" y="286" width="46" height="46" rx="8" fill="#ffffff"/><rect x="286" y="350" width="110" height="46" rx="8" fill="#ffffff"/></svg>`;
-                const iconDataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
+                const icon192 = generatePwaPngIconDataUrl(192);
+                const icon512 = generatePwaPngIconDataUrl(512);
+                const primaryIcon = icon512 || icon192;
 
-                const appleIcon = document.createElement('link');
-                appleIcon.rel = 'apple-touch-icon';
-                appleIcon.href = iconDataUrl;
-                document.head.appendChild(appleIcon);
+                if (primaryIcon) {
+                    const appleIcon = document.createElement('link');
+                    appleIcon.rel = 'apple-touch-icon';
+                    appleIcon.href = primaryIcon;
+                    document.head.appendChild(appleIcon);
+                }
+
+                const iconsList = [];
+                if (icon192) iconsList.push({ src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any' });
+                if (icon512) iconsList.push({ src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' });
 
                 const manifestObj = {
                     name: 'Monitoring Stock Gd.D',
                     short_name: 'Stock Gd.D',
                     description: 'Manajemen Stok Gedung D Realtime Multi-User QR',
-                    start_url: window.location.href,
+                    start_url: './',
                     scope: './',
                     display: 'standalone',
                     background_color: '#f8fafc',
                     theme_color: '#2563eb',
-                    icons: [
-                        { src: iconDataUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any' },
-                        { src: iconDataUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any' }
-                    ]
+                    icons: iconsList
                 };
 
                 const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
@@ -1076,20 +1138,18 @@
             const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
             if (isStandalone) {
                 document.getElementById('pwa-install-banner')?.classList.add('hidden');
-                document.getElementById('btn-pwa-install-header')?.classList.add('hidden');
             }
 
             window.addEventListener('beforeinstallprompt', (e) => {
                 e.preventDefault();
                 deferredInstallPrompt = e;
                 const sub = document.getElementById('pwa-install-subtitle');
-                if (sub) sub.textContent = 'Siap dipasang langsung ke perangkat Anda';
+                if (sub) sub.textContent = 'Ketuk Instal untuk memasang ke layar utama';
             });
 
             window.addEventListener('appinstalled', () => {
                 deferredInstallPrompt = null;
                 document.getElementById('pwa-install-banner')?.classList.add('hidden');
-                document.getElementById('btn-pwa-install-header')?.classList.add('hidden');
                 showToast('Aplikasi Stock Gd.D berhasil terpasang!', 'success');
             });
         }
@@ -1102,9 +1162,9 @@
                     if (choice?.outcome === 'accepted') {
                         deferredInstallPrompt = null;
                         document.getElementById('pwa-install-banner')?.classList.add('hidden');
-                        document.getElementById('btn-pwa-install-header')?.classList.add('hidden');
+                        showToast('Aplikasi Stock Gd.D sedang dipasang ke layar utama.', 'success');
+                        return;
                     }
-                    return;
                 } catch (_) {}
             }
 
@@ -1131,10 +1191,10 @@
                         <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                             <div class="font-bold text-slate-900">Cara Instal di HP Android (Chrome):</div>
                             <ol class="list-decimal list-inside space-y-1.5 text-slate-600">
-                                <li>Buka link aplikasi ini menggunakan browser <strong>Google Chrome</strong>.</li>
+                                <li>Pastikan link dibuka di browser <strong>Google Chrome</strong> (bukan di dalam preview editor/chat).</li>
                                 <li>Ketuk ikon <strong>titik tiga (⋮)</strong> di pojok kanan atas browser.</li>
                                 <li>Pilih menu <strong>Instal aplikasi</strong> atau <strong>Tambahkan ke layar utama</strong>.</li>
-                                <li>Konfirmasi <strong>Instal</strong> hingga ikon muncul di layar utama.</li>
+                                <li>Ketuk <strong>Instal</strong> hingga ikon <strong>Stock Gd.D</strong> muncul di HP.</li>
                             </ol>
                         </div>
                     `;
