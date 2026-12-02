@@ -875,7 +875,8 @@
             getAuth,
             signInWithEmailAndPassword,
             createUserWithEmailAndPassword,
-            signOut
+            signOut,
+            onAuthStateChanged
         } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
         import {
             getFirestore,
@@ -900,7 +901,8 @@
             TXS: 'gdd_stock_txs_v1',
             STAFF_ACCOUNTS: 'gdd_stock_staff_accounts_v1',
             REVOKED_EMAILS: 'gdd_stock_revoked_emails_v1',
-            KEY_ADMIN_EMAILS: 'gdd_stock_key_admins_v1'
+            KEY_ADMIN_EMAILS: 'gdd_stock_key_admins_v1',
+            CURRENT_SESSION: 'gdd_current_device_session_v1'
         };
 
         let activeFirebaseConfig = null;
@@ -939,6 +941,8 @@
         let parsedExcelImportRows = [];
         let pendingDeleteItemId = null;
         let pendingAccountAction = null;
+        let sessionCheckTimer = null;
+        let isRestoringSession = false;
 
         function getCurrentRoleNormalized() {
             const rawRole = String(currentUser?.role || '').trim().toUpperCase();
@@ -1413,6 +1417,44 @@
             return `gdd_active_session_${String(email || '').trim().toLowerCase()}`;
         }
 
+        function saveCurrentDeviceSessionCache(userObj, sessionId) {
+            try {
+                if (!userObj?.email || !sessionId) {
+                    localStorage.removeItem(STORAGE_KEYS.CURRENT_SESSION);
+                    return;
+                }
+                localStorage.setItem(STORAGE_KEYS.CURRENT_SESSION, JSON.stringify({
+                    user: {
+                        uid: userObj.uid,
+                        email: String(userObj.email).trim().toLowerCase(),
+                        displayName: userObj.displayName || String(userObj.email).split('@')[0],
+                        role: userObj.role || 'STANDARD',
+                        isAnonymous: false
+                    },
+                    sessionId,
+                    savedAt: new Date().toISOString()
+                }));
+            } catch (_) {}
+        }
+
+        function readCurrentDeviceSessionCache() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEYS.CURRENT_SESSION);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (!parsed?.user?.email || !parsed?.sessionId) return null;
+                return parsed;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function clearCurrentDeviceSessionCache() {
+            try {
+                localStorage.removeItem(STORAGE_KEYS.CURRENT_SESSION);
+            } catch (_) {}
+        }
+
         function getDeviceLabel() {
             const ua = navigator.userAgent || '';
             const platform = navigator.platform || 'Device';
@@ -1428,11 +1470,52 @@
                 try { unsubSession(); } catch (_) {}
             }
             unsubSession = null;
+            if (sessionCheckTimer) {
+                clearInterval(sessionCheckTimer);
+                sessionCheckTimer = null;
+            }
         }
 
-        async function registerSingleDeviceSession(email) {
+        async function getActiveSessionRecord(email) {
             const normalized = String(email || '').trim().toLowerCase();
             if (!normalized) return null;
+
+            if (isFirebaseReady && db) {
+                try {
+                    const { getDoc } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js');
+                    const snap = await getDoc(doc(db, 'gdd_active_sessions', makeSessionDocId(normalized)));
+                    if (snap.exists()) {
+                        return snap.data();
+                    }
+                } catch (err) {
+                    console.warn('Read active session warning:', err);
+                }
+            }
+
+            try {
+                const raw = localStorage.getItem(getLocalSessionStorageKey(normalized));
+                return raw ? JSON.parse(raw) : null;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        async function registerSingleDeviceSession(email, forceTakeover = false) {
+            const normalized = String(email || '').trim().toLowerCase();
+            if (!normalized) return null;
+
+            const existing = await getActiveSessionRecord(normalized);
+            const isRecentActive = existing?.sessionId && existing?.updatedAt
+                ? (Date.now() - new Date(existing.updatedAt).getTime()) < 1000 * 60 * 60 * 24
+                : Boolean(existing?.sessionId);
+
+            if (isRecentActive && !forceTakeover && existing.sessionId !== activeSessionId) {
+                const otherDevice = existing.device ? ` (${existing.device})` : '';
+                return {
+                    conflict: true,
+                    message: `Akun ${normalized} sedang aktif di perangkat lain${otherDevice}. Login multi-device tidak diizinkan; logout dulu di perangkat tersebut.`
+                };
+            }
 
             const sessionId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
             activeSessionId = sessionId;
@@ -1450,19 +1533,99 @@
 
             if (isFirebaseReady && db) {
                 try {
-                    await setDoc(doc(db, 'gdd_active_sessions', makeSessionDocId(normalized)), sessionPayload, { merge: true });
+                    await setDoc(doc(db, 'gdd_active_sessions', makeSessionDocId(normalized)), sessionPayload, { merge: false });
                 } catch (err) {
                     console.warn('Register session warning:', err);
                 }
             }
 
-            return sessionId;
+            return { conflict: false, sessionId };
+        }
+
+        async function restorePersistedSession(authUser = null) {
+            if (isRestoringSession) return false;
+            isRestoringSession = true;
+            try {
+                const cached = readCurrentDeviceSessionCache();
+                const email = String(authUser?.email || cached?.user?.email || '').trim().toLowerCase();
+                if (!email) return false;
+
+                if (isAccountRevoked(email)) {
+                    clearCurrentDeviceSessionCache();
+                    return false;
+                }
+
+                const existingRemote = await getActiveSessionRecord(email);
+                const cachedSessionId = cached?.sessionId || null;
+
+                // Jika sesi di perangkat ini masih cocok dengan sesi aktif, pertahankan tanpa memblokir diri sendiri
+                if (cachedSessionId && (!existingRemote?.sessionId || existingRemote.sessionId === cachedSessionId)) {
+                    activeSessionId = cachedSessionId;
+                    const matchedStaff = staffAccounts.find(acc => String(acc.email || '').trim().toLowerCase() === email);
+                    const displayName = authUser?.displayName || cached?.user?.displayName || matchedStaff?.name || email.split('@')[0];
+                    const role = resolveRoleFromEmail(email);
+
+                    const restoredUser = {
+                        uid: authUser?.uid || cached?.user?.uid || ('local-' + btoa(email).replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)),
+                        email,
+                        displayName,
+                        role,
+                        isAnonymous: false
+                    };
+
+                    const updatedPayload = {
+                        email,
+                        sessionId: activeSessionId,
+                        device: getDeviceLabel(),
+                        updatedAt: new Date().toISOString()
+                    };
+                    try {
+                        localStorage.setItem(getLocalSessionStorageKey(email), JSON.stringify(updatedPayload));
+                    } catch (_) {}
+                    if (isFirebaseReady && db) {
+                        try {
+                            await setDoc(doc(db, 'gdd_active_sessions', makeSessionDocId(email)), updatedPayload, { merge: true });
+                        } catch (_) {}
+                    }
+
+                    saveCurrentDeviceSessionCache(restoredUser, activeSessionId);
+                    onUserAuthenticated(restoredUser);
+                    return true;
+                }
+
+                // Jika sudah diambil alih oleh perangkat lain
+                if (existingRemote?.sessionId && existingRemote.sessionId !== cachedSessionId) {
+                    clearCurrentDeviceSessionCache();
+                    if (isFirebaseReady && auth && authUser) {
+                        try { await signOut(auth); } catch (_) {}
+                    }
+                    const otherDevice = existingRemote.device ? ` (${existingRemote.device})` : '';
+                    showToast(`Sesi akun ${email} telah dipindahkan ke perangkat lain${otherDevice}.`, 'info');
+                    return false;
+                }
+
+                return false;
+            } catch (err) {
+                console.warn('Restore session warning:', err);
+                return false;
+            } finally {
+                isRestoringSession = false;
+            }
         }
 
         function attachSingleDeviceWatcher(email) {
             detachSessionListener();
             const normalized = String(email || '').trim().toLowerCase();
             if (!normalized || !activeSessionId) return;
+
+            const verifySessionStillMine = async () => {
+                if (!currentUser || getActiveUserEmail() !== normalized || !activeSessionId) return;
+                const currentRecord = await getActiveSessionRecord(normalized);
+                if (currentRecord?.sessionId && currentRecord.sessionId !== activeSessionId) {
+                    const otherDevice = currentRecord.device ? ` (${currentRecord.device})` : '';
+                    await forceLogoutDueToOtherDevice(`Akun ${normalized} aktif di perangkat lain${otherDevice}. Sesi multi-device dihentikan.`);
+                }
+            };
 
             if (isFirebaseReady && db) {
                 unsubSession = onSnapshot(doc(db, 'gdd_active_sessions', makeSessionDocId(normalized)), (snap) => {
@@ -1471,27 +1634,37 @@
                     const remoteSession = snap.data();
                     if (remoteSession?.sessionId && remoteSession.sessionId !== activeSessionId) {
                         const otherDevice = remoteSession.device ? ` (${remoteSession.device})` : '';
-                        forceLogoutDueToOtherDevice(`Akun ${normalized} baru saja login di perangkat lain${otherDevice}. Sesi di perangkat ini dihentikan.`);
+                        forceLogoutDueToOtherDevice(`Akun ${normalized} login di perangkat lain${otherDevice}. Sesi di perangkat ini dihentikan.`);
                     }
                 }, (err) => console.warn('Session watcher error:', err));
-            } else {
-                const onStorageChanged = (event) => {
-                    if (event.key !== getLocalSessionStorageKey(normalized) || !event.newValue) return;
-                    try {
-                        const parsed = JSON.parse(event.newValue);
-                        if (parsed?.sessionId && parsed.sessionId !== activeSessionId && currentUser && getActiveUserEmail() === normalized) {
-                            forceLogoutDueToOtherDevice(`Akun ${normalized} dibuka di tab/perangkat lain. Sesi di perangkat ini dihentikan.`);
-                        }
-                    } catch (_) {}
-                };
-                window.addEventListener('storage', onStorageChanged);
-                unsubSession = () => window.removeEventListener('storage', onStorageChanged);
             }
+
+            const onStorageChanged = (event) => {
+                if (event.key !== getLocalSessionStorageKey(normalized) || !event.newValue) return;
+                try {
+                    const parsed = JSON.parse(event.newValue);
+                    if (parsed?.sessionId && parsed.sessionId !== activeSessionId && currentUser && getActiveUserEmail() === normalized) {
+                        forceLogoutDueToOtherDevice(`Akun ${normalized} dibuka di perangkat/tab lain. Sesi dihentikan.`);
+                    }
+                } catch (_) {}
+            };
+            window.addEventListener('storage', onStorageChanged);
+
+            sessionCheckTimer = setInterval(verifySessionStillMine, 5000);
+
+            const prevCleanup = unsubSession;
+            unsubSession = () => {
+                if (typeof prevCleanup === 'function') {
+                    try { prevCleanup(); } catch (_) {}
+                }
+                window.removeEventListener('storage', onStorageChanged);
+            };
         }
 
         async function forceLogoutDueToOtherDevice(reasonMessage) {
             detachSessionListener();
             activeSessionId = null;
+            clearCurrentDeviceSessionCache();
             await stopCameraScanner();
             if (isFirebaseReady && auth) {
                 try {
@@ -1617,6 +1790,11 @@
 
                 if (!isFirebaseReady || !auth) {
                     const role = resolveRoleFromEmail(email);
+                    const sessionRes = await registerSingleDeviceSession(email, false);
+                    if (sessionRes?.conflict) {
+                        showToast(sessionRes.message, 'error');
+                        return;
+                    }
                     currentUser = {
                         uid: 'local-' + btoa(email).replace(/[^a-zA-Z0-9]/g, '').slice(0, 12),
                         email,
@@ -1627,6 +1805,7 @@
                     if (role === 'KEY_ADMIN') {
                         await ensureKeyAdminInList(email, resolvedName);
                     }
+                    saveCurrentDeviceSessionCache(currentUser, activeSessionId);
                     onUserAuthenticated(currentUser);
                     showToast(`Berhasil masuk sebagai ${currentUser.displayName} (${role === 'KEY_ADMIN' ? 'KEY ADMIN' : 'ADMIN'})`, 'success');
                     return;
@@ -1648,6 +1827,21 @@
                     }
                 }
 
+                if (isAccountRevoked(email)) {
+                    await signOut(auth);
+                    currentUser = null;
+                    showToast('Akun ini telah dihapus/dinonaktifkan oleh Key Admin.', 'error');
+                    return;
+                }
+
+                const sessionRes = await registerSingleDeviceSession(email, false);
+                if (sessionRes?.conflict) {
+                    await signOut(auth);
+                    currentUser = null;
+                    showToast(sessionRes.message, 'error');
+                    return;
+                }
+
                 const finalDisplayName = credential?.user?.displayName || resolvedName;
                 const role = resolveRoleFromEmail(email);
                 currentUser = {
@@ -1658,17 +1852,10 @@
                     isAnonymous: false
                 };
 
-                if (isAccountRevoked(email)) {
-                    await signOut(auth);
-                    currentUser = null;
-                    showToast('Akun ini telah dihapus/dinonaktifkan oleh Key Admin.', 'error');
-                    return;
-                }
-
                 if (role === 'KEY_ADMIN') {
                     await ensureKeyAdminInList(email, resolvedName);
                 }
-                await registerSingleDeviceSession(email);
+                saveCurrentDeviceSessionCache(currentUser, activeSessionId);
                 onUserAuthenticated(currentUser);
                 showToast(`Berhasil masuk sebagai ${currentUser.displayName} (${role === 'KEY_ADMIN' ? 'KEY ADMIN' : 'ADMIN'})`, 'success');
             } catch (err) {
@@ -1687,9 +1874,23 @@
         }
 
         async function handleLogout() {
+            const emailToClear = getActiveUserEmail();
             detachSessionListener();
             activeSessionId = null;
+            clearCurrentDeviceSessionCache();
             await stopCameraScanner();
+
+            if (emailToClear) {
+                try {
+                    localStorage.removeItem(getLocalSessionStorageKey(emailToClear));
+                } catch (_) {}
+                if (isFirebaseReady && db) {
+                    try {
+                        await deleteDoc(doc(db, 'gdd_active_sessions', makeSessionDocId(emailToClear)));
+                    } catch (_) {}
+                }
+            }
+
             if (isFirebaseReady && auth) {
                 try {
                     await signOut(auth);
@@ -3658,6 +3859,12 @@
                 isFirebaseReady = true;
                 updateFirebaseStatusUI(true, 'Firebase Cloud Siap');
 
+                onAuthStateChanged(auth, async (fbUser) => {
+                    if (fbUser && !fbUser.isAnonymous && !currentUser) {
+                        await restorePersistedSession(fbUser);
+                    }
+                });
+
                 unsubItems = onSnapshot(collection(db, 'gdd_stock_items'), (snap) => {
                     const list = [];
                     snap.forEach(d => list.push({ id: d.id, ...d.data() }));
@@ -3800,7 +4007,26 @@
         bindHeaderActionButtons();
         updateFirebaseStatusUI(false, 'Memeriksa Firebase...');
         refreshIcons();
+        restorePersistedSession(null);
         initFirebase();
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                loadLocalState();
+                renderAllViews();
+                if (activeFirebaseConfig && !isFirebaseReady) {
+                    initFirebase(activeFirebaseConfig);
+                }
+            }
+        });
+
+        window.addEventListener('pageshow', () => {
+            loadLocalState();
+            renderAllViews();
+            if (activeFirebaseConfig && !isFirebaseReady) {
+                initFirebase(activeFirebaseConfig);
+            }
+        });
     </script>
 </body>
 </html>
