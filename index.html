@@ -32,6 +32,185 @@
     <!-- SheetJS (XLSX) for Excel Import & Export -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
 
+    <!-- Firebase SDK (v11.6.1) for Cross-Device Sync -->
+    <script type="module">
+        import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const ROOM_ID = "gdd_stock_gedung_d_room_v1";
+        const APP_ID = typeof __app_id !== "undefined" && __app_id ? __app_id : "stock-gdd-app";
+
+        let cloudDb = null;
+        let cloudAuth = null;
+        let cloudUser = null;
+        let cloudDocRef = null;
+        let unsubscribeCloud = null;
+        let isApplyingRemote = false;
+        let lastCloudUpdatedAt = 0;
+
+        function setCloudBadge(status, label) {
+            const badge = document.getElementById("sync-status-badge");
+            if (!badge) return;
+            if (status === "live") {
+                badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0";
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>${label}`;
+            } else if (status === "local") {
+                badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0";
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>${label}`;
+            } else {
+                badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 shrink-0";
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>${label}`;
+            }
+        }
+
+        function resolveFirebaseConfig() {
+            try {
+                if (typeof __firebase_config !== "undefined" && __firebase_config) {
+                    const parsed = typeof __firebase_config === "string" ? JSON.parse(__firebase_config) : __firebase_config;
+                    if (parsed && parsed.apiKey && parsed.projectId) {
+                        return parsed;
+                    }
+                }
+            } catch (_) {}
+
+            try {
+                const rawCfg = window.localStorage ? window.localStorage.getItem("gdd_firebase_config_v1") : null;
+                if (rawCfg) {
+                    const parsed = JSON.parse(rawCfg);
+                    if (parsed && parsed.apiKey && parsed.projectId) {
+                        return parsed;
+                    }
+                }
+            } catch (_) {}
+
+            return null;
+        }
+
+        async function pushStateToCloud(snapshot) {
+            if (isApplyingRemote || !cloudDocRef || !cloudUser || !snapshot) return;
+            const ts = Number(snapshot.updatedAt) || Date.now();
+            if (ts <= lastCloudUpdatedAt) return;
+
+            try {
+                lastCloudUpdatedAt = ts;
+                await setDoc(cloudDocRef, {
+                    roomId: ROOM_ID,
+                    updatedAt: ts,
+                    accounts: Array.isArray(snapshot.accounts) ? snapshot.accounts : [],
+                    items: Array.isArray(snapshot.items) ? snapshot.items : [],
+                    transactions: Array.isArray(snapshot.transactions) ? snapshot.transactions : [],
+                    updatedBy: cloudUser.uid
+                }, { merge: true });
+            } catch (err) {
+                console.warn("Gagal mengirim snapshot ke cloud:", err?.code || err?.message || err);
+                setCloudBadge("local", "Lokal");
+            }
+        }
+
+        async function pullLatestCloudSnapshot() {
+            if (!cloudDocRef || !cloudUser) return;
+            try {
+                const snap = await getDoc(cloudDocRef);
+                if (snap.exists() && typeof window.applyRemoteCloudState === "function") {
+                    const data = snap.data();
+                    if (data && (Number(data.updatedAt) || 0) > (Number(window.getCurrentStateUpdatedAt?.() || 0))) {
+                        isApplyingRemote = true;
+                        lastCloudUpdatedAt = Math.max(lastCloudUpdatedAt, Number(data.updatedAt) || 0);
+                        window.applyRemoteCloudState(data);
+                    }
+                }
+            } catch (_) {}
+            finally {
+                isApplyingRemote = false;
+            }
+        }
+
+        async function initCrossDeviceSync() {
+            const cfg = resolveFirebaseConfig();
+            if (!cfg) {
+                setCloudBadge("local", "Lokal");
+                return;
+            }
+
+            try {
+                const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
+                cloudAuth = getAuth(app);
+
+                if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+                    await signInWithCustomToken(cloudAuth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(cloudAuth);
+                }
+
+                cloudUser = cloudAuth.currentUser;
+                if (!cloudUser) {
+                    setCloudBadge("local", "Lokal");
+                    return;
+                }
+
+                cloudDb = getFirestore(app);
+                cloudDocRef = doc(cloudDb, "artifacts", APP_ID, "public", "data", ROOM_ID);
+
+                setCloudBadge("live", "Realtime Sync");
+                await pullLatestCloudSnapshot();
+
+                if (typeof window.getCurrentStateSnapshot === "function") {
+                    const localSnap = window.getCurrentStateSnapshot();
+                    if (localSnap && (Number(localSnap.updatedAt) || 0) > lastCloudUpdatedAt) {
+                        await pushStateToCloud(localSnap);
+                    }
+                }
+
+                if (unsubscribeCloud) {
+                    unsubscribeCloud();
+                }
+
+                unsubscribeCloud = onSnapshot(
+                    cloudDocRef,
+                    (docSnap) => {
+                        if (!docSnap.exists()) return;
+                        const remoteData = docSnap.data();
+                        const remoteTs = Number(remoteData?.updatedAt) || 0;
+                        const localTs = Number(window.getCurrentStateUpdatedAt?.() || 0);
+                        if (remoteTs > localTs && typeof window.applyRemoteCloudState === "function") {
+                            isApplyingRemote = true;
+                            lastCloudUpdatedAt = Math.max(lastCloudUpdatedAt, remoteTs);
+                            try {
+                                window.applyRemoteCloudState(remoteData);
+                            } finally {
+                                isApplyingRemote = false;
+                            }
+                        }
+                    },
+                    (err) => {
+                        console.warn("Listener cloud terhenti:", err?.code || err?.message || err);
+                        setCloudBadge("local", "Lokal");
+                    }
+                );
+            } catch (err) {
+                console.warn("Inisialisasi sinkronisasi lintas perangkat gagal:", err?.code || err?.message || err);
+                setCloudBadge("local", "Lokal");
+            }
+        }
+
+        window.gddCloudSync = {
+            push: pushStateToCloud,
+            pull: pullLatestCloudSnapshot,
+            init: initCrossDeviceSync
+        };
+
+        window.addEventListener("DOMContentLoaded", () => {
+            initCrossDeviceSync();
+        });
+
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && cloudDocRef && cloudUser) {
+                pullLatestCloudSnapshot();
+            }
+        });
+    </script>
+
     <style>
         body {
             font-family: 'Inter', sans-serif;
@@ -868,6 +1047,9 @@
             state.updatedAt = Date.now();
             const serialized = JSON.stringify(state);
             safeWriteStorage(STORAGE_KEY, serialized);
+            if (window.gddCloudSync && typeof window.gddCloudSync.push === "function") {
+                window.gddCloudSync.push(state);
+            }
             if (broadcast && broadcastChannel) {
                 try {
                     broadcastChannel.postMessage({ type: 'state-updated', updatedAt: state.updatedAt });
@@ -875,7 +1057,36 @@
             }
         }
 
+        function applyRemoteCloudState(remoteData) {
+            if (!remoteData) return false;
+            const incoming = normalizeState(remoteData);
+            if ((incoming.updatedAt || 0) <= (state.updatedAt || 0)) {
+                return false;
+            }
+            state = incoming;
+            safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
+
+            if (currentUser) {
+                const refreshedUser = state.accounts.find((a) => a.id === currentUser.id);
+                if (refreshedUser) {
+                    currentUser = { ...refreshedUser };
+                    safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
+                    updateUserHeader();
+                }
+                applyRolePermissions();
+                renderActiveTab();
+            }
+            return true;
+        }
+
+        window.getCurrentStateUpdatedAt = () => Number(state?.updatedAt) || 0;
+        window.getCurrentStateSnapshot = () => state;
+        window.applyRemoteCloudState = applyRemoteCloudState;
+
         function syncFromSharedStorage() {
+            if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
+                window.gddCloudSync.pull();
+            }
             const raw = safeReadStorage(STORAGE_KEY);
             if (!raw) return false;
             try {
@@ -2046,6 +2257,9 @@
 
         function initApp() {
             refreshIcons();
+            if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
+                window.gddCloudSync.pull();
+            }
             const savedSession = safeReadStorage(SESSION_KEY);
             if (savedSession) {
                 try {
