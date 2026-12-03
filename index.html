@@ -32,7 +32,7 @@
     <!-- SheetJS (XLSX) for Excel Import & Export -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
 
-    <!-- Firebase SDK (v11.6.1) for Cross-Device Sync -->
+    <!-- Firebase SDK (v11.6.1) + Realtime Database Sync for Cross-Device -->
     <script type="module">
         import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -40,12 +40,19 @@
 
         const ROOM_ID = "gdd_stock_gedung_d_room_v1";
         const APP_ID = typeof __app_id !== "undefined" && __app_id ? __app_id : "stock-gdd-app";
+        const FIREBASE_PROJECT_ID = "monitoring-stock-gdd";
+        const FIRESTORE_REST_ROOM_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/artifacts/${APP_ID}/public/data/${ROOM_ID}`;
+        const RTDB_BASE_URL = `https://${FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`;
+        const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
+        const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
 
         let cloudDb = null;
         let cloudAuth = null;
         let cloudUser = null;
         let cloudDocRef = null;
         let unsubscribeCloud = null;
+        let rtdbEventSource = null;
+        let rtdbPollTimer = null;
         let isApplyingRemote = false;
         let lastCloudUpdatedAt = 0;
 
@@ -84,54 +91,264 @@
                 }
             } catch (_) {}
 
+            return {
+                projectId: FIREBASE_PROJECT_ID,
+                authDomain: `${FIREBASE_PROJECT_ID}.firebaseapp.com`,
+                storageBucket: `${FIREBASE_PROJECT_ID}.firebasestorage.app`
+            };
+        }
+
+        function serializeFirestoreValue(val) {
+            if (val === null || val === undefined) {
+                return { nullValue: null };
+            }
+            if (typeof val === "boolean") {
+                return { booleanValue: val };
+            }
+            if (typeof val === "number") {
+                return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+            }
+            if (typeof val === "string") {
+                return { stringValue: val };
+            }
+            if (Array.isArray(val)) {
+                return {
+                    arrayValue: {
+                        values: val.map((item) => serializeFirestoreValue(item))
+                    }
+                };
+            }
+            if (typeof val === "object") {
+                const fields = {};
+                Object.keys(val).forEach((k) => {
+                    if (val[k] !== undefined) {
+                        fields[k] = serializeFirestoreValue(val[k]);
+                    }
+                });
+                return { mapValue: { fields } };
+            }
+            return { stringValue: String(val) };
+        }
+
+        function deserializeFirestoreValue(fv) {
+            if (!fv || typeof fv !== "object") return null;
+            if ("nullValue" in fv) return null;
+            if ("booleanValue" in fv) return Boolean(fv.booleanValue);
+            if ("integerValue" in fv) return Number(fv.integerValue);
+            if ("doubleValue" in fv) return Number(fv.doubleValue);
+            if ("stringValue" in fv) return String(fv.stringValue);
+            if ("arrayValue" in fv) {
+                const arr = fv.arrayValue && Array.isArray(fv.arrayValue.values) ? fv.arrayValue.values : [];
+                return arr.map((item) => deserializeFirestoreValue(item));
+            }
+            if ("mapValue" in fv) {
+                const obj = {};
+                const fields = fv.mapValue && fv.mapValue.fields ? fv.mapValue.fields : {};
+                Object.keys(fields).forEach((k) => {
+                    obj[k] = deserializeFirestoreValue(fields[k]);
+                });
+                return obj;
+            }
             return null;
         }
 
+        function parseFirestoreDocToPayload(docJson) {
+            if (!docJson || typeof docJson !== "object" || !docJson.fields) return null;
+            const result = {};
+            Object.keys(docJson.fields).forEach((k) => {
+                result[k] = deserializeFirestoreValue(docJson.fields[k]);
+            });
+            return result && (result.updatedAt || Array.isArray(result.items) || Array.isArray(result.transactions))
+                ? result
+                : null;
+        }
+
+        function applyRemotePayloadSafely(data) {
+            if (!data || typeof data !== "object") return false;
+            const remoteTs = Number(data.updatedAt) || 0;
+            const localTs = Number(window.getCurrentStateUpdatedAt?.() || 0);
+            if (remoteTs <= localTs) return false;
+
+            if (typeof window.applyRemoteCloudState === "function") {
+                isApplyingRemote = true;
+                lastCloudUpdatedAt = Math.max(lastCloudUpdatedAt, remoteTs);
+                try {
+                    return Boolean(window.applyRemoteCloudState(data));
+                } finally {
+                    isApplyingRemote = false;
+                }
+            }
+            return false;
+        }
+
+        async function pushToRtdb(payload) {
+            try {
+                const res = await fetch(RTDB_ROOM_URL, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) return true;
+            } catch (_) {}
+
+            try {
+                const res = await fetch(FIRESTORE_REST_ROOM_URL, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        fields: {
+                            roomId: serializeFirestoreValue(payload.roomId),
+                            updatedAt: serializeFirestoreValue(payload.updatedAt),
+                            accounts: serializeFirestoreValue(payload.accounts),
+                            items: serializeFirestoreValue(payload.items),
+                            transactions: serializeFirestoreValue(payload.transactions),
+                            updatedBy: serializeFirestoreValue(payload.updatedBy)
+                        }
+                    })
+                });
+                return res.ok;
+            } catch (_) {
+                return false;
+            }
+        }
+
+        async function pullFromRtdb() {
+            try {
+                const res = await fetch(FIRESTORE_REST_ROOM_URL, {
+                    method: "GET",
+                    cache: "no-store"
+                });
+                if (res.ok) {
+                    const docJson = await res.json();
+                    const parsedPayload = parseFirestoreDocToPayload(docJson);
+                    if (parsedPayload) {
+                        setCloudBadge("live", "Realtime Sync");
+                        applyRemotePayloadSafely(parsedPayload);
+                        return parsedPayload;
+                    }
+                }
+            } catch (_) {}
+
+            try {
+                const res = await fetch(`${RTDB_ROOM_URL}?t=${Date.now()}`, {
+                    method: "GET",
+                    cache: "no-store"
+                });
+                if (!res.ok) return null;
+                const data = await res.json();
+                if (data && typeof data === "object") {
+                    setCloudBadge("live", "Realtime Sync");
+                    applyRemotePayloadSafely(data);
+                    return data;
+                }
+            } catch (_) {}
+            return null;
+        }
+
+        function startRtdbListeners() {
+            try {
+                if (rtdbEventSource) {
+                    rtdbEventSource.close();
+                    rtdbEventSource = null;
+                }
+                if (typeof EventSource !== "undefined") {
+                    const es = new EventSource(RTDB_STREAM_URL);
+                    es.addEventListener("put", (event) => {
+                        try {
+                            const parsed = JSON.parse(event.data || "{}");
+                            if (parsed && parsed.data && typeof parsed.data === "object") {
+                                setCloudBadge("live", "Realtime Sync");
+                                applyRemotePayloadSafely(parsed.data);
+                            } else {
+                                pullFromRtdb();
+                            }
+                        } catch (_) {}
+                    });
+                    es.addEventListener("patch", (event) => {
+                        try {
+                            const parsed = JSON.parse(event.data || "{}");
+                            if (parsed && parsed.data && typeof parsed.data === "object") {
+                                setCloudBadge("live", "Realtime Sync");
+                                pullFromRtdb();
+                            }
+                        } catch (_) {}
+                    });
+                    es.onerror = () => {};
+                    rtdbEventSource = es;
+                }
+            } catch (_) {}
+
+            if (rtdbPollTimer) {
+                clearInterval(rtdbPollTimer);
+            }
+            rtdbPollTimer = setInterval(() => {
+                if (!document.hidden) {
+                    pullFromRtdb();
+                }
+            }, 2500);
+        }
+
         async function pushStateToCloud(snapshot) {
-            if (isApplyingRemote || !cloudDocRef || !cloudUser || !snapshot) return;
+            if (isApplyingRemote || !snapshot) return;
             const ts = Number(snapshot.updatedAt) || Date.now();
             if (ts <= lastCloudUpdatedAt) return;
 
-            try {
-                lastCloudUpdatedAt = ts;
-                await setDoc(cloudDocRef, {
-                    roomId: ROOM_ID,
-                    updatedAt: ts,
-                    accounts: Array.isArray(snapshot.accounts) ? snapshot.accounts : [],
-                    items: Array.isArray(snapshot.items) ? snapshot.items : [],
-                    transactions: Array.isArray(snapshot.transactions) ? snapshot.transactions : [],
-                    updatedBy: cloudUser.uid
-                }, { merge: true });
-            } catch (err) {
-                console.warn("Gagal mengirim snapshot ke cloud:", err?.code || err?.message || err);
+            lastCloudUpdatedAt = ts;
+            const payload = {
+                roomId: ROOM_ID,
+                updatedAt: ts,
+                accounts: Array.isArray(snapshot.accounts) ? snapshot.accounts : [],
+                items: Array.isArray(snapshot.items) ? snapshot.items : [],
+                transactions: Array.isArray(snapshot.transactions) ? snapshot.transactions : [],
+                updatedBy: cloudUser?.uid || "web-device"
+            };
+
+            let pushed = await pushToRtdb(payload);
+            if (pushed) {
+                setCloudBadge("live", "Realtime Sync");
+            }
+
+            if (cloudDocRef && cloudUser) {
+                try {
+                    await setDoc(cloudDocRef, payload, { merge: true });
+                    pushed = true;
+                    setCloudBadge("live", "Realtime Sync");
+                } catch (_) {}
+            }
+
+            if (!pushed && !cloudDocRef) {
                 setCloudBadge("local", "Lokal");
             }
         }
 
         async function pullLatestCloudSnapshot() {
-            if (!cloudDocRef || !cloudUser) return;
-            try {
-                const snap = await getDoc(cloudDocRef);
-                if (snap.exists() && typeof window.applyRemoteCloudState === "function") {
-                    const data = snap.data();
-                    if (data && (Number(data.updatedAt) || 0) > (Number(window.getCurrentStateUpdatedAt?.() || 0))) {
-                        isApplyingRemote = true;
-                        lastCloudUpdatedAt = Math.max(lastCloudUpdatedAt, Number(data.updatedAt) || 0);
-                        window.applyRemoteCloudState(data);
+            await pullFromRtdb();
+
+            if (cloudDocRef && cloudUser) {
+                try {
+                    const snap = await getDoc(cloudDocRef);
+                    if (snap.exists()) {
+                        const data = snap.data();
+                        setCloudBadge("live", "Realtime Sync");
+                        applyRemotePayloadSafely(data);
                     }
-                }
-            } catch (_) {}
-            finally {
-                isApplyingRemote = false;
+                } catch (_) {}
             }
         }
 
         async function initCrossDeviceSync() {
-            const cfg = resolveFirebaseConfig();
-            if (!cfg) {
-                setCloudBadge("local", "Lokal");
-                return;
+            startRtdbListeners();
+            await pullLatestCloudSnapshot();
+
+            if (typeof window.getCurrentStateSnapshot === "function") {
+                const localSnap = window.getCurrentStateSnapshot();
+                if (localSnap && (Number(localSnap.updatedAt) || 0) > lastCloudUpdatedAt) {
+                    await pushStateToCloud(localSnap);
+                }
             }
+
+            const cfg = resolveFirebaseConfig();
+            if (!cfg || !cfg.apiKey) return;
 
             try {
                 const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
@@ -144,23 +361,13 @@
                 }
 
                 cloudUser = cloudAuth.currentUser;
-                if (!cloudUser) {
-                    setCloudBadge("local", "Lokal");
-                    return;
-                }
+                if (!cloudUser) return;
 
                 cloudDb = getFirestore(app);
                 cloudDocRef = doc(cloudDb, "artifacts", APP_ID, "public", "data", ROOM_ID);
 
                 setCloudBadge("live", "Realtime Sync");
                 await pullLatestCloudSnapshot();
-
-                if (typeof window.getCurrentStateSnapshot === "function") {
-                    const localSnap = window.getCurrentStateSnapshot();
-                    if (localSnap && (Number(localSnap.updatedAt) || 0) > lastCloudUpdatedAt) {
-                        await pushStateToCloud(localSnap);
-                    }
-                }
 
                 if (unsubscribeCloud) {
                     unsubscribeCloud();
@@ -170,28 +377,12 @@
                     cloudDocRef,
                     (docSnap) => {
                         if (!docSnap.exists()) return;
-                        const remoteData = docSnap.data();
-                        const remoteTs = Number(remoteData?.updatedAt) || 0;
-                        const localTs = Number(window.getCurrentStateUpdatedAt?.() || 0);
-                        if (remoteTs > localTs && typeof window.applyRemoteCloudState === "function") {
-                            isApplyingRemote = true;
-                            lastCloudUpdatedAt = Math.max(lastCloudUpdatedAt, remoteTs);
-                            try {
-                                window.applyRemoteCloudState(remoteData);
-                            } finally {
-                                isApplyingRemote = false;
-                            }
-                        }
+                        setCloudBadge("live", "Realtime Sync");
+                        applyRemotePayloadSafely(docSnap.data());
                     },
-                    (err) => {
-                        console.warn("Listener cloud terhenti:", err?.code || err?.message || err);
-                        setCloudBadge("local", "Lokal");
-                    }
+                    () => {}
                 );
-            } catch (err) {
-                console.warn("Inisialisasi sinkronisasi lintas perangkat gagal:", err?.code || err?.message || err);
-                setCloudBadge("local", "Lokal");
-            }
+            } catch (_) {}
         }
 
         window.gddCloudSync = {
@@ -205,7 +396,7 @@
         });
 
         document.addEventListener("visibilitychange", () => {
-            if (!document.hidden && cloudDocRef && cloudUser) {
+            if (!document.hidden) {
                 pullLatestCloudSnapshot();
             }
         });
@@ -922,9 +1113,6 @@
     <!-- JAVASCRIPT UTAMA                                                      -->
     <!-- ===================================================================== -->
     <script>
-        // -------------------------------------------------------------------
-        // 1. KONFIGURASI PENYIMPANAN & SINKRONISASI LOKAL / MULTI-TAB
-        // -------------------------------------------------------------------
         const STORAGE_KEY = 'gdd_stock_system_v1';
         const SESSION_KEY = 'gdd_stock_session_v1';
         const ROOM_KEY = 'gdd_stock_gedung_d_room_v1';
@@ -1109,9 +1297,6 @@
             return false;
         }
 
-        // -------------------------------------------------------------------
-        // 2. STATE APLIKASI & UTILITAS UI
-        // -------------------------------------------------------------------
         let state = loadState();
         let currentUser = null;
         let currentTab = 'stock';
@@ -1197,9 +1382,6 @@
             document.getElementById('install-guide-modal').classList.add('hidden');
         }
 
-        // -------------------------------------------------------------------
-        // 3. AUTENTIKASI & ROLE PERMISSION
-        // -------------------------------------------------------------------
         function isKeyAdmin() {
             return currentUser && currentUser.role === 'KEY_ADMIN';
         }
@@ -1263,9 +1445,6 @@
             refreshIcons();
         }
 
-        // -------------------------------------------------------------------
-        // 4. NAVIGASI TAB
-        // -------------------------------------------------------------------
         function switchTab(tabName) {
             currentTab = tabName;
             if (tabName !== 'scan' && isScanning) {
@@ -1305,9 +1484,6 @@
             }
         }
 
-        // -------------------------------------------------------------------
-        // 5. STOK BARANG, CRUD & IMPORT EXCEL
-        // -------------------------------------------------------------------
         function renderStockSummary() {
             const totalItems = state.items.length;
             const totalUnits = state.items.reduce((sum, item) => sum + (Number(item.stock) || 0), 0);
@@ -1576,7 +1752,6 @@
             showToast(`Label QR ${codeText} diunduh.`, 'success');
         }
 
-        // Import & Export Excel
         function openImportModal() {
             if (!isKeyAdmin()) {
                 showToast('Hanya KEY ADMIN yang dapat mengimpor data Excel.', 'warning');
@@ -1693,9 +1868,6 @@
             reader.readAsArrayBuffer(file);
         }
 
-        // -------------------------------------------------------------------
-        // 6. SCAN QR & TRANSAKSI STOK (IN / OUT)
-        // -------------------------------------------------------------------
         function setTxMode(mode) {
             txMode = mode === 'OUT' ? 'OUT' : 'IN';
             updateTxModeButtons();
@@ -1910,9 +2082,6 @@
             document.getElementById('scanner-status-pill').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600';
         }
 
-        // -------------------------------------------------------------------
-        // 7. RIWAYAT TRANSAKSI & EXPORT EXCEL
-        // -------------------------------------------------------------------
         function toggleCustomDateInput() {
             const rangeVal = document.getElementById('history-range-filter').value;
             document.getElementById('history-custom-date-wrapper').classList.toggle('hidden', rangeVal !== 'CUSTOM');
@@ -2076,9 +2245,6 @@
             XLSX.writeFile(wb, `Riwayat_Stok_Gedung_D_${new Date().toISOString().slice(0, 10)}.xlsx`);
         }
 
-        // -------------------------------------------------------------------
-        // 8. MANAJEMEN AKUN ADMIN
-        // -------------------------------------------------------------------
         function renderAccountList() {
             const container = document.getElementById('account-list-container');
             if (!container) return;
@@ -2234,9 +2400,6 @@
             );
         }
 
-        // -------------------------------------------------------------------
-        // 9. INISIALISASI & LISTENER SINKRONISASI ANTAR TAB
-        // -------------------------------------------------------------------
         window.addEventListener('storage', (event) => {
             if (!event || event.key === STORAGE_KEY) {
                 syncFromSharedStorage();
