@@ -1091,8 +1091,50 @@
 
         async function findOrPushRestfulApiSnapshot(roomId, payload) {
             writeSharedRoomMirror(roomId, payload);
-            const baseUrl = 'https://api.restful-api.dev/objects';
             const roomKey = getRoomObjectKey(roomId);
+            const compactItems = (Array.isArray(payload.items) ? payload.items : []).map((i) => ({
+                id: i.id,
+                code: i.code,
+                name: i.name,
+                unit: i.unit,
+                stock: Number(i.stock) || 0,
+                minStock: Number(i.minStock) || 0
+            }));
+            const compactTx = (Array.isArray(payload.transactions) ? payload.transactions : []).slice(0, 60).map((t) => ({
+                id: t.id,
+                itemId: t.itemId,
+                itemCode: t.itemCode,
+                itemName: t.itemName,
+                unit: t.unit,
+                shift: t.shift || '',
+                type: t.type,
+                qty: Number(t.qty) || 0,
+                stockBefore: Number(t.stockBefore) || 0,
+                stockAfter: Number(t.stockAfter) || 0,
+                note: t.note || '',
+                userName: t.userName || '',
+                userRole: t.userRole || '',
+                timestamp: Number(t.timestamp) || Date.now()
+            }));
+            const compactPayload = {
+                roomId,
+                updatedAt: Number(payload.updatedAt) || Date.now(),
+                items: compactItems,
+                transactions: compactTx,
+                accounts: Array.isArray(payload.accounts) ? payload.accounts : []
+            };
+
+            const kvUrl = `https://kvdb.io/A6t4b9c2d8e1f3g5h7j9k2/${encodeURIComponent(roomKey)}`;
+            try {
+                const kvRes = await fetch(kvUrl, {
+                    method: 'POST',
+                    body: JSON.stringify(compactPayload),
+                    keepalive: true
+                });
+                if (kvRes.ok) return true;
+            } catch (_) {}
+
+            const baseUrl = 'https://api.restful-api.dev/objects';
             let targetId = getSavedRemoteObjectId(roomId);
 
             try {
@@ -1118,7 +1160,7 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             name: roomKey,
-                            data: payload
+                            data: compactPayload
                         }),
                         keepalive: true
                     });
@@ -1130,27 +1172,43 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         name: roomKey,
-                        data: payload
+                        data: compactPayload
                     }),
                     keepalive: true
                 });
 
-                if (postRes.ok) {
-                    const created = await postRes.json().catch(() => null);
-                    if (created && created.id) {
-                        setSavedRemoteObjectId(roomId, created.id);
+                    if (postRes.ok) {
+                        const created = await postRes.json().catch(() => null);
+                        if (created && created.id) {
+                            setSavedRemoteObjectId(roomId, created.id);
+                        }
+                        return true;
                     }
-                    return true;
-                }
-            } catch (_) {}
-            return false;
-        }
+                } catch (_) {}
+                return false;
+            }
 
         async function pullRestfulApiSnapshot(roomId) {
-            const baseUrl = 'https://api.restful-api.dev/objects';
             const roomKey = getRoomObjectKey(roomId);
-            const savedId = getSavedRemoteObjectId(roomId);
             const localMirror = readSharedRoomMirror(roomId);
+            let bestRemote = localMirror;
+
+            const kvUrl = `https://kvdb.io/A6t4b9c2d8e1f3g5h7j9k2/${encodeURIComponent(roomKey)}?_t=${Date.now()}`;
+            try {
+                const kvRes = await fetch(kvUrl, { method: 'GET', cache: 'no-store' });
+                if (kvRes.ok) {
+                    const kvData = await kvRes.json();
+                    if (kvData && Array.isArray(kvData.items)) {
+                        if (!bestRemote || (Number(kvData.updatedAt) || 0) >= (Number(bestRemote.updatedAt) || 0)) {
+                            bestRemote = kvData;
+                            writeSharedRoomMirror(roomId, kvData);
+                        }
+                    }
+                }
+            } catch (_) {}
+
+            const baseUrl = 'https://api.restful-api.dev/objects';
+            const savedId = getSavedRemoteObjectId(roomId);
 
             try {
                 if (savedId) {
@@ -1161,9 +1219,9 @@
                     if (res.ok) {
                         const item = await res.json();
                         if (item && item.data && Array.isArray(item.data.items)) {
-                            if (!localMirror || (Number(item.data.updatedAt) || 0) >= (Number(localMirror.updatedAt) || 0)) {
+                            if (!bestRemote || (Number(item.data.updatedAt) || 0) >= (Number(bestRemote.updatedAt) || 0)) {
+                                bestRemote = item.data;
                                 writeSharedRoomMirror(roomId, item.data);
-                                return item.data;
                             }
                         }
                     }
@@ -1182,16 +1240,16 @@
 
                         if (matched && matched.id && matched.data) {
                             setSavedRemoteObjectId(roomId, matched.id);
-                            if (!localMirror || (Number(matched.data.updatedAt) || 0) >= (Number(localMirror.updatedAt) || 0)) {
+                            if (!bestRemote || (Number(matched.data.updatedAt) || 0) >= (Number(bestRemote.updatedAt) || 0)) {
+                                bestRemote = matched.data;
                                 writeSharedRoomMirror(roomId, matched.data);
-                                return matched.data;
                             }
                         }
                     }
                 }
             } catch (_) {}
 
-            return localMirror;
+            return bestRemote;
         }
 
         async function pushSnapshotToCrossDeviceCloud(snapshotObj = state) {
