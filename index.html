@@ -125,6 +125,12 @@
                         <span id="current-user-role-badge" class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-blue-100 text-blue-700">KEY ADMIN</span>
                     </div>
 
+                    <button id="btn-install-pwa" type="button" onclick="triggerInstallApp()" title="Instal Aplikasi ke HP / Desktop"
+                        class="px-3 h-10 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
+                        <i data-lucide="smartphone" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Instal Aplikasi</span>
+                    </button>
+
                     <button id="btn-manage-users" type="button" onclick="openAccountModal()" title="Kelola Akun Key Admin & Admin Biasa"
                         class="w-10 h-10 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center transition">
                         <i data-lucide="users" class="w-5 h-5"></i>
@@ -558,6 +564,43 @@
         </div>
     </div>
 
+    <!-- MODAL: PANDUAN INSTAL APLIKASI (ANDROID / IPHONE / DESKTOP) -->
+    <div id="install-guide-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center">
+                        <i data-lucide="smartphone" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-extrabold text-slate-900">Instal Aplikasi Stock Gd.D</h3>
+                        <p class="text-[11px] text-slate-500">Tempelkan ikon aplikasi ke layar utama HP Anda</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeInstallGuideModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3 text-xs text-slate-700">
+                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+                    <p class="font-extrabold text-slate-900">Android (Chrome / Edge)</p>
+                    <p class="leading-relaxed text-slate-600">Tekan menu titik tiga (<span class="font-bold">⋮</span>) di pojok kanan atas browser, lalu pilih <span class="font-bold text-blue-700">"Instal aplikasi"</span> atau <span class="font-bold text-blue-700">"Tambahkan ke layar utama"</span>.</p>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+                    <p class="font-extrabold text-slate-900">iPhone / iPad (Safari)</p>
+                    <p class="leading-relaxed text-slate-600">Tekan ikon <span class="font-bold text-blue-700">Share (kotak panah ke atas)</span> di bagian bawah Safari, gulir ke bawah, lalu pilih <span class="font-bold text-blue-700">"Add to Home Screen"</span>.</p>
+                </div>
+            </div>
+
+            <div class="pt-1 flex justify-end">
+                <button type="button" onclick="closeInstallGuideModal()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-extrabold text-white">
+                    Mengerti
+                </button>
+            </div>
+        </div>
+    </div>
+
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -566,6 +609,7 @@
             doc,
             getDoc,
             setDoc,
+            updateDoc,
             deleteDoc,
             onSnapshot,
             collection,
@@ -619,7 +663,44 @@
         let unsubItems = null;
         let unsubTransactions = null;
         let unsubAccounts = null;
+        let deferredInstallPrompt = null;
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'monitoring-stock-gdd';
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            const installBtn = document.getElementById('btn-install-pwa');
+            if (installBtn) {
+                installBtn.classList.remove('hidden');
+            }
+        });
+
+        window.addEventListener('appinstalled', () => {
+            deferredInstallPrompt = null;
+            showToast('Aplikasi Stock Gd.D berhasil terinstal di perangkat Anda!', 'success');
+        });
+
+        async function triggerInstallApp() {
+            if (deferredInstallPrompt) {
+                try {
+                    deferredInstallPrompt.prompt();
+                    const choiceResult = await deferredInstallPrompt.userChoice;
+                    if (choiceResult && choiceResult.outcome === 'accepted') {
+                        showToast('Memasang aplikasi Stock Gd.D ke layar utama...', 'success');
+                    }
+                    deferredInstallPrompt = null;
+                    return;
+                } catch (err) {
+                    console.warn('Prompt instalasi langsung tidak tersedia:', err);
+                }
+            }
+            document.getElementById('install-guide-modal')?.classList.remove('hidden');
+            refreshIcons();
+        }
+
+        function closeInstallGuideModal() {
+            document.getElementById('install-guide-modal')?.classList.add('hidden');
+        }
 
         function updateRealtimeBadge(isOnline, labelText) {
             const dot = document.getElementById('realtime-dot');
@@ -855,10 +936,8 @@
                     cloudItems.sort((a, b) => String(a.code).localeCompare(String(b.code)));
                     state.items = cloudItems;
                     cacheStateLocally();
-                    if (state.session) {
-                        renderStockList();
-                        renderTxItemOptions();
-                    }
+                    renderStockList();
+                    renderTxItemOptions();
                 },
                 (err) => {
                     console.error('Error sinkronisasi item stok:', err);
@@ -866,7 +945,7 @@
                 }
             );
 
-            // 2. Listener Real-Time Riwayat Transaksi IN/OUT
+            // 2. Listener Real-Time Riwayat Transaksi IN/OUT (otomatis muncul di semua device)
             unsubTransactions = onSnapshot(
                 getPublicCollectionRef('gdd_transactions'),
                 (snapshot) => {
@@ -880,9 +959,7 @@
                     cloudTx.sort((a, b) => new Date(a.timestamp || 0) - new Date(b.timestamp || 0));
                     state.transactions = cloudTx;
                     cacheStateLocally();
-                    if (state.session) {
-                        renderHistoryList();
-                    }
+                    renderHistoryList();
                 },
                 (err) => {
                     console.error('Error sinkronisasi riwayat transaksi:', err);
@@ -998,18 +1075,39 @@
         async function saveTransactionToCloud(txRecord, updatedItem) {
             cacheStateLocally();
             if (!db || !cloudUser) return;
-            const batch = writeBatch(db);
-            batch.set(getPublicDocRef('gdd_transactions', txRecord.id), txRecord);
-            batch.set(getPublicDocRef('gdd_items', updatedItem.id), {
-                id: updatedItem.id,
-                code: updatedItem.code,
-                name: updatedItem.name,
-                unit: updatedItem.unit,
-                stock: Number(updatedItem.stock) || 0,
-                minStock: Number(updatedItem.minStock) || 0,
-                updatedAt: new Date().toISOString()
+
+            const txDocRef = getPublicDocRef('gdd_transactions', txRecord.id);
+            const itemDocRef = getPublicDocRef('gdd_items', updatedItem.id);
+
+            await setDoc(txDocRef, {
+                id: String(txRecord.id),
+                timestamp: String(txRecord.timestamp),
+                type: String(txRecord.type),
+                itemId: String(txRecord.itemId),
+                itemCode: String(txRecord.itemCode),
+                itemName: String(txRecord.itemName),
+                qty: Number(txRecord.qty) || 0,
+                unit: String(txRecord.unit || 'pcs'),
+                prevStock: Number(txRecord.prevStock) || 0,
+                newStock: Number(txRecord.newStock) || 0,
+                shift: String(txRecord.shift || 'Dayshift'),
+                user: String(txRecord.user || 'Admin'),
+                note: String(txRecord.note || '')
             });
-            await batch.commit();
+
+            await setDoc(
+                itemDocRef,
+                {
+                    id: String(updatedItem.id),
+                    code: String(updatedItem.code),
+                    name: String(updatedItem.name),
+                    unit: String(updatedItem.unit || 'pcs'),
+                    stock: Number(updatedItem.stock) || 0,
+                    minStock: Number(updatedItem.minStock) || 0,
+                    updatedAt: new Date().toISOString()
+                },
+                { merge: true }
+            );
         }
 
         async function saveAccountToCloud(accountObj) {
@@ -1540,7 +1638,7 @@
                 );
             } catch (err) {
                 console.error('Gagal menyimpan transaksi ke cloud:', err);
-                showToast('Gagal menyimpan transaksi ke server.', 'error');
+                showToast('Gagal menyinkronkan transaksi ke server. Periksa koneksi internet.', 'error');
             }
         }
 
@@ -2208,6 +2306,8 @@
 
         // Ekspos fungsi ke window agar atribut inline onclick / onsubmit di HTML tetap berjalan dengan modul ES
         Object.assign(window, {
+            triggerInstallApp,
+            closeInstallGuideModal,
             handleLogin,
             handleLogout,
             togglePasswordVisibility,
