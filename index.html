@@ -967,6 +967,19 @@
         let relayEndpoint = DEFAULT_RELAY_ENDPOINT;
         let relayTimerId = null;
         let lastAppliedSyncTs = 0;
+        let lastSentSyncTs = 0;
+
+        function getSyncRoomKey() {
+            try {
+                if (typeof window.__GDD_SYNC_ROOM__ === 'string' && window.__GDD_SYNC_ROOM__.trim()) {
+                    return window.__GDD_SYNC_ROOM__.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+                }
+                if (typeof window.__GDD_CLOUD_CONFIG__ === 'object' && window.__GDD_CLOUD_CONFIG__?.roomKey) {
+                    return String(window.__GDD_CLOUD_CONFIG__.roomKey).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+                }
+            } catch (_) {}
+            return 'gdd_stock_gedung_d_room_v1';
+        }
 
         function resolveRelayEndpoint() {
             try {
@@ -983,9 +996,11 @@
         }
 
         function buildSyncEnvelope(source = 'sync') {
-            const ts = Date.now();
+            const ts = Math.max(Date.now(), lastAppliedSyncTs + 1, lastSentSyncTs + 1);
+            lastSentSyncTs = ts;
             return {
                 ts,
+                room: getSyncRoomKey(),
                 source,
                 items: Array.isArray(state.items) ? state.items : [],
                 transactions: Array.isArray(state.transactions) ? state.transactions : [],
@@ -1004,11 +1019,11 @@
             isSyncingFromCloud = true;
 
             try {
-                if (Array.isArray(incoming.items) && incoming.items.length > 0) {
-                    const mergedItems = [];
+                if (Array.isArray(incoming.items)) {
+                    const nextItems = [];
                     incoming.items.forEach((it) => {
                         if (it && (it.code || it.name)) {
-                            importedOrSyncedItemPush(mergedItems, {
+                            importedOrSyncedItemPush(nextItems, {
                                 ...it,
                                 id: String(it.id || it.code),
                                 stock: Number(it.stock) || 0,
@@ -1016,15 +1031,15 @@
                             });
                         }
                     });
-                    if (mergedItems.length > 0) {
-                        state.items = mergedItems;
+                    if (nextItems.length > 0 || fromRemote) {
+                        state.items = nextItems;
                         changed = true;
                     }
                 }
 
                 if (Array.isArray(incoming.transactions)) {
                     const normalizedTx = incoming.transactions
-                        .filter((tx) => tx && tx.itemCode)
+                        .filter((tx) => tx && (tx.itemCode || tx.itemName))
                         .map((tx) => ({
                             ...tx,
                             id: String(tx.id || `tx-${tx.timestamp || Date.now()}`),
@@ -1054,7 +1069,7 @@
                     if (incomingTs > lastAppliedSyncTs) {
                         lastAppliedSyncTs = incomingTs;
                     }
-                    saveState();
+                    safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
                     renderAll();
                 }
             } finally {
@@ -1066,45 +1081,119 @@
 
         async function pushSnapshotToRelay(source = 'update') {
             relayEndpoint = resolveRelayEndpoint();
+            const roomKey = getSyncRoomKey();
             const envelope = buildSyncEnvelope(source);
             if (envelope.ts > lastAppliedSyncTs) {
                 lastAppliedSyncTs = envelope.ts;
             }
-            if (!relayEndpoint) return false;
+            safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
 
-            try {
-                const res = await fetch(`${relayEndpoint}gdd_shared_state`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(envelope)
-                });
-                if (res.ok) {
-                    cloudRealtimeActive = true;
-                    updateSyncBadge('Realtime Sync', true);
-                    return true;
-                }
-            } catch (_) {}
+            const targets = [];
+            if (relayEndpoint) {
+                targets.push(`${relayEndpoint}${encodeURIComponent(roomKey)}`);
+            }
+            targets.push(`https://api.restful-api.dev/objects`);
+
+            for (const url of targets) {
+                try {
+                    if (url.includes('restful-api.dev')) {
+                        const existingId = safeReadStorage(`gdd_remote_obj_id_${roomKey}`);
+                        if (existingId) {
+                            const putRes = await fetch(`${url}/${encodeURIComponent(existingId)}`, {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    name: roomKey,
+                                    data: envelope
+                                })
+                            });
+                            if (putRes.ok) {
+                                cloudRealtimeActive = true;
+                                updateSyncBadge('Realtime Sync', true);
+                                return true;
+                            }
+                        } else {
+                            const postRes = await fetch(url, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    name: roomKey,
+                                    data: envelope
+                                })
+                            });
+                            if (postRes.ok) {
+                                const created = await postRes.json().catch(() => null);
+                                if (created && created.id) {
+                                    safeWriteStorage(`gdd_remote_obj_id_${roomKey}`, String(created.id));
+                                }
+                                cloudRealtimeActive = true;
+                                updateSyncBadge('Realtime Sync', true);
+                                return true;
+                            }
+                        }
+                    } else {
+                        const res = await fetch(url, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(envelope)
+                        });
+                        if (res.ok) {
+                            cloudRealtimeActive = true;
+                            updateSyncBadge('Realtime Sync', true);
+                            return true;
+                        }
+                    }
+                } catch (_) {}
+            }
             return false;
         }
 
         async function pullSnapshotFromRelay() {
             relayEndpoint = resolveRelayEndpoint();
-            if (!relayEndpoint) return false;
+            const roomKey = getSyncRoomKey();
+
+            if (relayEndpoint) {
+                try {
+                    const res = await fetch(`${relayEndpoint}${encodeURIComponent(roomKey)}?_t=${Date.now()}`, {
+                        method: 'GET',
+                        cache: 'no-store'
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && typeof data === 'object') {
+                            cloudRealtimeActive = true;
+                            updateSyncBadge('Realtime Sync', true);
+                            applyIncomingSnapshot(data, true);
+                            return true;
+                        }
+                    }
+                } catch (_) {}
+            }
 
             try {
-                const res = await fetch(`${relayEndpoint}gdd_shared_state?_t=${Date.now()}`, {
+                const res = await fetch(`https://api.restful-api.dev/objects?_t=${Date.now()}`, {
                     method: 'GET',
                     cache: 'no-store'
                 });
-                if (!res.ok) return false;
-                const data = await res.json();
-                if (data && typeof data === 'object') {
-                    cloudRealtimeActive = true;
-                    updateSyncBadge('Realtime Sync', true);
-                    applyIncomingSnapshot(data, true);
-                    return true;
+                if (res.ok) {
+                    const list = await res.json();
+                    if (Array.isArray(list)) {
+                        const matching = list
+                            .filter((obj) => obj && obj.name === roomKey && obj.data && typeof obj.data === 'object')
+                            .sort((a, b) => (Number(b.data?.ts) || 0) - (Number(a.data?.ts) || 0));
+                        if (matching.length > 0) {
+                            if (matching[0].id) {
+                                safeWriteStorage(`gdd_remote_obj_id_${roomKey}`, String(matching[0].id));
+                            }
+                            cloudRealtimeActive = true;
+                            updateSyncBadge('Realtime Sync', true);
+                            applyIncomingSnapshot(matching[0].data, true);
+                            return true;
+                        }
+                    }
                 }
             } catch (_) {}
+
             return false;
         }
 
@@ -1119,7 +1208,7 @@
                         pullSnapshotFromRelay();
                     }
                 }
-            }, 2500);
+            }, 1500);
         }
 
         // -------------------------------------------------------------------
@@ -2600,7 +2689,7 @@
                     });
                     if (cloudItems.length > 0) {
                         isSyncingFromCloud = true;
-                        state.items = mergeItemsList(state.items, cloudItems);
+                        state.items = mergeItemsList([], cloudItems);
                         saveState();
                         renderStockList();
                         renderTxItemOptions();
@@ -2629,7 +2718,7 @@
                     });
                     if (cloudTx.length > 0) {
                         isSyncingFromCloud = true;
-                        state.transactions = mergeTransactionsList(state.transactions, cloudTx);
+                        state.transactions = mergeTransactionsList([], cloudTx);
                         saveState();
                         renderHistoryList();
                         isSyncingFromCloud = false;
@@ -2706,7 +2795,7 @@
                     }
                 });
                 if (cloudItems.length > 0) {
-                    state.items = mergeItemsList(state.items, cloudItems);
+                    state.items = mergeItemsList([], cloudItems);
                 }
 
                 const cloudTx = [];
@@ -2717,7 +2806,7 @@
                     }
                 });
                 if (cloudTx.length > 0) {
-                    state.transactions = mergeTransactionsList(state.transactions, cloudTx);
+                    state.transactions = mergeTransactionsList([], cloudTx);
                 }
 
                 const cloudAcc = [];
@@ -2897,7 +2986,7 @@
             if (currentUser && document.visibilityState === 'visible') {
                 window.fetchCloudStateNow();
             }
-        }, 3000);
+        }, 1500);
 
         // -------------------------------------------------------------------
         // 13. INISIALISASI SAAT HALAMAN DIMUAT
