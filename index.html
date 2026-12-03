@@ -176,7 +176,7 @@
                     <span id="role-badge" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30">
                         KEY ADMIN
                     </span>
-                    <button type="button" onclick="openCloudSettingsModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-400/30 transition" title="Pengaturan Cloud & Sinkronisasi Realtime">
+                    <button type="button" onclick="openCloudSettingsModal()" class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-400/30 transition" title="Pengaturan Cloud & Sinkronisasi Realtime">
                         <i data-lucide="cloud" class="w-3.5 h-3.5 text-blue-300"></i>
                         <span>Cloud</span>
                     </button>
@@ -792,7 +792,7 @@
     <!-- ===================================================================== -->
     <script type="module">
         import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-        import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+        import { getAuth, signInAnonymously } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
         import {
             getFirestore,
             collection,
@@ -809,6 +809,7 @@
         const STORAGE_KEY = 'gdd_stock_system_v1';
         const SESSION_KEY = 'gdd_stock_session_v1';
         const CLOUD_CONFIG_STORAGE_KEY = 'gdd_custom_cloud_config_v1';
+        const CLOUD_RELAY_ENDPOINT = 'https://kvdb.io/GDD_Stock_Gedung_D_Sync_v1';
         const CLOUD_COLLECTIONS = {
             items: 'gdd_items',
             transactions: 'gdd_transactions',
@@ -997,436 +998,486 @@
         let firebaseApp = null;
         let auth = null;
         let db = null;
-        let appId = 'stock-gdd-default';
         let cloudReadyPromise = null;
         let cloudListenersAttached = false;
         let cloudUnsubscribers = [];
         let isSyncingFromCloud = false;
         let cloudPermissionDenied = false;
-        let cloudRealtimeActive = false;
 
-        // Relay sinkronisasi lintas perangkat (mendukung konfigurasi global / endpoint relay publik)
-        const DEFAULT_RELAY_ENDPOINT = 'https://kvdb.io/GDD_Stock_Realtime_v1/';
-        let relayEndpoint = DEFAULT_RELAY_ENDPOINT;
+        const DEFAULT_FIREBASE_CONFIG = {
+            apiKey: '',
+            authDomain: 'monitoring-stock-gdd.firebaseapp.com',
+            projectId: 'monitoring-stock-gdd',
+            storageBucket: 'monitoring-stock-gdd.firebasestorage.app',
+            messagingSenderId: '198840924382',
+            appId: '1:198840924382:web:6a9bc6fb1b3e317044aa4f',
+            measurementId: 'G-7JZK8RXGZD'
+        };
+
         let relayTimerId = null;
-        let lastAppliedSyncTs = 0;
-        let lastSentSyncTs = 0;
+        let lastRulesToastAt = 0;
+        let isPullingRemoteState = false;
+        let lastRemoteSyncSignature = '';
 
-        function getSyncRoomKey() {
+        function computeStateSignature(obj) {
             try {
-                const savedRaw = safeReadStorage(CLOUD_CONFIG_STORAGE_KEY);
-                if (savedRaw) {
-                    const parsed = JSON.parse(savedRaw);
-                    if (parsed && typeof parsed.roomKey === 'string' && parsed.roomKey.trim()) {
-                        return parsed.roomKey.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-                    }
-                }
-                if (typeof window.__GDD_SYNC_ROOM__ === 'string' && window.__GDD_SYNC_ROOM__.trim()) {
-                    return window.__GDD_SYNC_ROOM__.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-                }
-                if (typeof window.__GDD_CLOUD_CONFIG__ === 'object' && window.__GDD_CLOUD_CONFIG__?.roomKey) {
-                    return String(window.__GDD_CLOUD_CONFIG__.roomKey).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-                }
+                const items = Array.isArray(obj?.items) ? obj.items : [];
+                const txs = Array.isArray(obj?.transactions) ? obj.transactions : [];
+                const accs = Array.isArray(obj?.accounts) ? obj.accounts : [];
+                return JSON.stringify({
+                    i: items.map((x) => `${x.id}:${x.code}:${x.name}:${x.unit}:${x.stock}:${x.minStock}`),
+                    t: txs.slice(0, 50).map((x) => `${x.id}:${x.type}:${x.qty}:${x.stockAfter}:${x.timestamp}`),
+                    a: accs.map((x) => `${x.id}:${x.email}:${x.role}:${x.name}`)
+                });
+            } catch (_) {
+                return String(Date.now());
+            }
+        }
+
+        function getRelayRoomUrl(roomId = getActiveRoomId()) {
+            const safeRoom = encodeURIComponent(String(roomId || 'gdd_stock_gedung_d_room_v1').trim());
+            return `${CLOUD_RELAY_ENDPOINT}/room_${safeRoom}.json`;
+        }
+
+        async function pushSnapshotToCrossDeviceCloud(snapshotObj = state) {
+            try {
+                const payload = {
+                    roomId: getActiveRoomId(),
+                    updatedAt: Date.now(),
+                    items: Array.isArray(snapshotObj.items) ? snapshotObj.items : [],
+                    transactions: Array.isArray(snapshotObj.transactions) ? snapshotObj.transactions : [],
+                    accounts: Array.isArray(snapshotObj.accounts) ? snapshotObj.accounts : []
+                };
+                lastRemoteSyncSignature = computeStateSignature(payload);
+                await fetch(getRelayRoomUrl(payload.roomId), {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                    keepalive: true
+                }).catch(() => {});
             } catch (_) {}
-            return 'gdd_stock_gedung_d_room_v1';
         }
 
-        function resolveRelayEndpoint() {
+        async function pullSnapshotFromCrossDeviceCloud(forceRender = false) {
+            if (isPullingRemoteState) return false;
+            isPullingRemoteState = true;
             try {
-                if (typeof window.__GDD_SYNC_ENDPOINT__ === 'string' && window.__GDD_SYNC_ENDPOINT__.trim()) {
-                    const ep = window.__GDD_SYNC_ENDPOINT__.trim();
-                    return ep.endsWith('/') ? ep : ep + '/';
-                }
-                if (typeof window.__GDD_CLOUD_CONFIG__ === 'object' && window.__GDD_CLOUD_CONFIG__?.relayUrl) {
-                    const ep = String(window.__GDD_CLOUD_CONFIG__.relayUrl).trim();
-                    return ep.endsWith('/') ? ep : ep + '/';
-                }
-            } catch (_) {}
-            return DEFAULT_RELAY_ENDPOINT;
-        }
-
-        function buildSyncEnvelope(source = 'sync') {
-            const ts = Math.max(Date.now(), lastAppliedSyncTs + 1, lastSentSyncTs + 1);
-            lastSentSyncTs = ts;
-            return {
-                ts,
-                room: getSyncRoomKey(),
-                source,
-                items: Array.isArray(state.items) ? state.items : [],
-                transactions: Array.isArray(state.transactions) ? state.transactions : [],
-                accounts: Array.isArray(state.accounts) ? state.accounts : []
-            };
-        }
-
-        function applyIncomingSnapshot(incoming, fromRemote = false) {
-            if (!incoming || typeof incoming !== 'object') return false;
-            const incomingTs = Number(incoming.ts || incoming.updatedAt || 0);
-            if (fromRemote && incomingTs > 0 && incomingTs <= lastAppliedSyncTs) {
-                return false;
-            }
-
-            let changed = false;
-            isSyncingFromCloud = true;
-
-            try {
-                if (Array.isArray(incoming.items)) {
-                    const nextItems = [];
-                    incoming.items.forEach((it) => {
-                        if (it && (it.code || it.name)) {
-                            importedOrSyncedItemPush(nextItems, {
-                                ...it,
-                                id: String(it.id || it.code),
-                                stock: Number(it.stock) || 0,
-                                minStock: Number(it.minStock) || 0
-                            });
-                        }
-                    });
-                    if (nextItems.length > 0 || fromRemote) {
-                        state.items = nextItems;
-                        changed = true;
-                    }
-                }
-
-                if (Array.isArray(incoming.transactions)) {
-                    const normalizedTx = incoming.transactions
-                        .filter((tx) => tx && (tx.itemCode || tx.itemName))
-                        .map((tx) => ({
-                            ...tx,
-                            id: String(tx.id || `tx-${tx.timestamp || Date.now()}`),
-                            timestamp: Number(tx.timestamp) || Date.now()
-                        }))
-                        .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
-                    state.transactions = normalizedTx;
-                    changed = true;
-                }
-
-                if (Array.isArray(incoming.accounts) && incoming.accounts.length > 0) {
-                    const accMap = new Map();
-                    DEFAULT_ACCOUNTS.forEach((a) => accMap.set(String(a.email).toLowerCase(), { ...a }));
-                    incoming.accounts.forEach((a) => {
-                        if (a && a.email) {
-                            accMap.set(String(a.email).toLowerCase(), {
-                                ...a,
-                                id: String(a.id || `acc-${String(a.email).toLowerCase()}`)
-                            });
-                        }
-                    });
-                    state.accounts = Array.from(accMap.values());
-                    changed = true;
-                }
-
-                if (changed) {
-                    if (incomingTs > lastAppliedSyncTs) {
-                        lastAppliedSyncTs = incomingTs;
-                    }
-                    safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
-                    renderAll();
-                }
-            } finally {
-                isSyncingFromCloud = false;
-            }
-
-            return changed;
-        }
-
-        async function pushSnapshotToRelay(source = 'update') {
-            relayEndpoint = resolveRelayEndpoint();
-            const roomKey = getSyncRoomKey();
-            const envelope = buildSyncEnvelope(source);
-            if (envelope.ts > lastAppliedSyncTs) {
-                lastAppliedSyncTs = envelope.ts;
-            }
-            safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
-
-            const targets = [];
-            if (relayEndpoint) {
-                targets.push(`${relayEndpoint}${encodeURIComponent(roomKey)}`);
-            }
-            targets.push(`https://api.restful-api.dev/objects`);
-
-            for (const url of targets) {
-                try {
-                    if (url.includes('restful-api.dev')) {
-                        const existingId = safeReadStorage(`gdd_remote_obj_id_${roomKey}`);
-                        if (existingId) {
-                            const putRes = await fetch(`${url}/${encodeURIComponent(existingId)}`, {
-                                method: 'PUT',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    name: roomKey,
-                                    data: envelope
-                                })
-                            });
-                            if (putRes.ok) {
-                                cloudRealtimeActive = true;
-                                updateSyncBadge('Realtime Sync', true);
-                                return true;
-                            }
-                        } else {
-                            const postRes = await fetch(url, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    name: roomKey,
-                                    data: envelope
-                                })
-                            });
-                            if (postRes.ok) {
-                                const created = await postRes.json().catch(() => null);
-                                if (created && created.id) {
-                                    safeWriteStorage(`gdd_remote_obj_id_${roomKey}`, String(created.id));
-                                }
-                                cloudRealtimeActive = true;
-                                updateSyncBadge('Realtime Sync', true);
-                                return true;
-                            }
-                        }
-                    } else {
-                        const res = await fetch(url, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(envelope)
-                        });
-                        if (res.ok) {
-                            cloudRealtimeActive = true;
-                            updateSyncBadge('Realtime Sync', true);
-                            return true;
-                        }
-                    }
-                } catch (_) {}
-            }
-            return false;
-        }
-
-        async function pullSnapshotFromRelay() {
-            relayEndpoint = resolveRelayEndpoint();
-            const roomKey = getSyncRoomKey();
-
-            if (relayEndpoint) {
-                try {
-                    const res = await fetch(`${relayEndpoint}${encodeURIComponent(roomKey)}?_t=${Date.now()}`, {
-                        method: 'GET',
-                        cache: 'no-store'
-                    });
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data && typeof data === 'object') {
-                            cloudRealtimeActive = true;
-                            updateSyncBadge('Realtime Sync', true);
-                            applyIncomingSnapshot(data, true);
-                            return true;
-                        }
-                    }
-                } catch (_) {}
-            }
-
-            try {
-                const res = await fetch(`https://api.restful-api.dev/objects?_t=${Date.now()}`, {
+                const res = await fetch(`${getRelayRoomUrl()}?_t=${Date.now()}`, {
                     method: 'GET',
                     cache: 'no-store'
                 });
-                if (res.ok) {
-                    const list = await res.json();
-                    if (Array.isArray(list)) {
-                        const matching = list
-                            .filter((obj) => obj && obj.name === roomKey && obj.data && typeof obj.data === 'object')
-                            .sort((a, b) => (Number(b.data?.ts) || 0) - (Number(a.data?.ts) || 0));
-                        if (matching.length > 0) {
-                            if (matching[0].id) {
-                                safeWriteStorage(`gdd_remote_obj_id_${roomKey}`, String(matching[0].id));
-                            }
-                            cloudRealtimeActive = true;
-                            updateSyncBadge('Realtime Sync', true);
-                            applyIncomingSnapshot(matching[0].data, true);
-                            return true;
-                        }
+                if (!res.ok) return false;
+                const remoteData = await res.json();
+                if (!remoteData || !Array.isArray(remoteData.items)) return false;
+
+                const remoteSig = computeStateSignature(remoteData);
+                const localSig = computeStateSignature(state);
+
+                if (remoteSig !== localSig && remoteSig !== lastRemoteSyncSignature) {
+                    lastRemoteSyncSignature = remoteSig;
+                    isSyncingFromCloud = true;
+                    state = {
+                        accounts: Array.isArray(remoteData.accounts) && remoteData.accounts.length > 0
+                            ? remoteData.accounts
+                            : state.accounts,
+                        items: remoteData.items,
+                        transactions: Array.isArray(remoteData.transactions)
+                            ? remoteData.transactions.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+                            : state.transactions
+                    };
+                    saveState();
+                    isSyncingFromCloud = false;
+                    if (currentUser) {
+                        applyRolePermissions();
+                        renderActiveTab();
                     }
+                    return true;
+                }
+
+                if (forceRender && currentUser) {
+                    renderActiveTab();
+                }
+                return false;
+            } catch (_) {
+                return false;
+            } finally {
+                isSyncingFromCloud = false;
+                isPullingRemoteState = false;
+            }
+        }
+
+        function parseFirebaseConfig() {
+            const customRaw = safeReadStorage(CLOUD_CONFIG_STORAGE_KEY);
+            if (!customRaw) return DEFAULT_FIREBASE_CONFIG;
+
+            try {
+                const parsed = JSON.parse(customRaw);
+                if (parsed && typeof parsed === 'object') {
+                    return {
+                        ...DEFAULT_FIREBASE_CONFIG,
+                        ...(parsed.firebaseConfig && typeof parsed.firebaseConfig === 'object' ? parsed.firebaseConfig : parsed)
+                    };
                 }
             } catch (_) {}
 
-            return false;
+            return DEFAULT_FIREBASE_CONFIG;
+        }
+
+        function getActiveRoomId() {
+            const customRaw = safeReadStorage(CLOUD_CONFIG_STORAGE_KEY);
+            if (customRaw) {
+                try {
+                    const parsed = JSON.parse(customRaw);
+                    if (parsed && typeof parsed.roomId === 'string' && parsed.roomId.trim()) {
+                        return parsed.roomId.trim();
+                    }
+                } catch (_) {}
+            }
+            return 'gdd_stock_gedung_d_room_v1';
+        }
+
+        function updateSyncBadge(labelText, isHealthy = true) {
+            const badge = document.getElementById('cloud-sync-badge');
+            if (!badge) return;
+            const dotClass = isHealthy ? 'bg-emerald-400' : 'bg-amber-400';
+            const styleClass = isHealthy
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+            badge.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${styleClass}`;
+            badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotClass}"></span>${labelText}`;
         }
 
         function startRealtimeRelayLoop() {
-            if (relayTimerId) clearInterval(relayTimerId);
-            pullSnapshotFromRelay();
-            relayTimerId = setInterval(() => {
-                if (document.visibilityState === 'visible') {
-                    if (cloudRealtimeActive && db && !cloudPermissionDenied) {
-                        window.fetchCloudStateNow();
-                    } else {
-                        pullSnapshotFromRelay();
+            updateSyncBadge('Realtime Sync', true);
+            pullSnapshotFromCrossDeviceCloud(false);
+
+            if (relayTimerId) return;
+            relayTimerId = window.setInterval(() => {
+                try {
+                    const latest = loadState();
+                    if (latest && Array.isArray(latest.items) && computeStateSignature(latest) !== computeStateSignature(state)) {
+                        state = latest;
+                        if (currentUser) {
+                            renderActiveTab();
+                        }
                     }
+                    pullSnapshotFromCrossDeviceCloud(false);
+                } catch (_) {}
+            }, 2500);
+        }
+
+        async function initCloudConnection(customConfig = null) {
+            if (cloudReadyPromise && !customConfig) {
+                return cloudReadyPromise;
+            }
+
+            cloudReadyPromise = (async () => {
+                try {
+                    startRealtimeRelayLoop();
+                    const firebaseConfig = customConfig || parseFirebaseConfig();
+                    const hasCompleteApiKey = Boolean(firebaseConfig && String(firebaseConfig.apiKey || '').trim().length >= 30);
+
+                    if (!hasCompleteApiKey || !firebaseConfig.projectId) {
+                        updateSyncBadge('Realtime Sync', true);
+                        return false;
+                    }
+
+                    if (!firebaseApp) {
+                        firebaseApp = initializeApp(firebaseConfig);
+                        auth = getAuth(firebaseApp);
+                        db = getFirestore(firebaseApp);
+                    }
+
+                    if (auth && !auth.currentUser) {
+                        await signInAnonymously(auth).catch(() => {});
+                    }
+
+                    updateSyncBadge('Realtime Sync', true);
+                    attachCloudListeners();
+                    return true;
+                } catch (err) {
+                    console.warn('Cloud init fallback:', err);
+                    startRealtimeRelayLoop();
+                    updateSyncBadge('Realtime Sync', true);
+                    return false;
                 }
-            }, 1500);
+            })();
+
+            const result = await cloudReadyPromise;
+            if (customConfig) {
+                cloudReadyPromise = null;
+            }
+            return result;
         }
 
-        // -------------------------------------------------------------------
-        // 3. UTILITAS UI, NOTIFIKASI TOAST, PASSWORD & HAK AKSES
-        // -------------------------------------------------------------------
-        function escapeHtml(val) {
-            return String(val ?? '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-        }
+        function attachCloudListeners() {
+            if (!db || cloudListenersAttached || cloudPermissionDenied) return;
+            const roomId = getActiveRoomId();
 
-        function refreshIcons() {
             try {
-                if (window.lucide && typeof window.lucide.createIcons === 'function') {
-                    window.lucide.createIcons();
+                const itemsRef = collection(db, 'rooms', roomId, CLOUD_COLLECTIONS.items);
+                const unsubItems = onSnapshot(
+                    itemsRef,
+                    (snapshot) => {
+                        if (isSyncingFromCloud) return;
+                        const remoteItems = [];
+                        snapshot.forEach((docSnap) => {
+                            remoteItems.push({ id: docSnap.id, ...docSnap.data() });
+                        });
+                        if (remoteItems.length > 0 || !snapshot.metadata.fromCache) {
+                            isSyncingFromCloud = true;
+                            state.items = remoteItems;
+                            saveState();
+                            if (currentUser && currentTab === 'stock') renderStockList();
+                            if (currentUser && currentTab === 'scan') populateTxItemSelect();
+                            isSyncingFromCloud = false;
+                        }
+                    },
+                    (err) => handleFirestoreError(err, 'items-listener')
+                );
+
+                const txRef = collection(db, 'rooms', roomId, CLOUD_COLLECTIONS.transactions);
+                const unsubTx = onSnapshot(
+                    txRef,
+                    (snapshot) => {
+                        if (isSyncingFromCloud) return;
+                        const remoteTx = [];
+                        snapshot.forEach((docSnap) => {
+                            remoteTx.push({ id: docSnap.id, ...docSnap.data() });
+                        });
+                        if (remoteTx.length > 0 || !snapshot.metadata.fromCache) {
+                            isSyncingFromCloud = true;
+                            state.transactions = remoteTx.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                            saveState();
+                            if (currentUser && currentTab === 'history') renderHistoryList();
+                            isSyncingFromCloud = false;
+                        }
+                    },
+                    (err) => handleFirestoreError(err, 'transactions-listener')
+                );
+
+                const accRef = collection(db, 'rooms', roomId, CLOUD_COLLECTIONS.accounts);
+                const unsubAcc = onSnapshot(
+                    accRef,
+                    (snapshot) => {
+                        if (isSyncingFromCloud) return;
+                        const remoteAcc = [];
+                        snapshot.forEach((docSnap) => {
+                            remoteAcc.push({ id: docSnap.id, ...docSnap.data() });
+                        });
+                        if (remoteAcc.length > 0) {
+                            isSyncingFromCloud = true;
+                            state.accounts = remoteAcc;
+                            saveState();
+                            if (currentUser) {
+                                applyRolePermissions();
+                                if (currentTab === 'accounts') renderAccountList();
+                            }
+                            isSyncingFromCloud = false;
+                        }
+                    },
+                    (err) => handleFirestoreError(err, 'accounts-listener')
+                );
+
+                cloudUnsubscribers.push(unsubItems, unsubTx, unsubAcc);
+                cloudListenersAttached = true;
+            } catch (err) {
+                handleFirestoreError(err, 'listener-setup');
+            }
+        }
+
+        async function fetchCloudStateNow() {
+            await pullSnapshotFromCrossDeviceCloud(true);
+            if (!db || cloudPermissionDenied) return true;
+            const roomId = getActiveRoomId();
+            try {
+                const txSnap = await getDocs(collection(db, 'rooms', roomId, CLOUD_COLLECTIONS.transactions));
+                const remoteTx = [];
+                txSnap.forEach((docSnap) => {
+                    remoteTx.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                if (remoteTx.length > 0) {
+                    state.transactions = remoteTx.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                    saveState();
                 }
-            } catch (_) {}
+                return true;
+            } catch (err) {
+                handleFirestoreError(err, 'fetch-state');
+                return false;
+            }
+        }
+
+        async function syncItemToCloud(item) {
+            saveState();
+            notifyOtherTabs({ type: 'item', itemId: item.id, ts: Date.now() });
+            await pushSnapshotToCrossDeviceCloud(state);
+            if (!db || cloudPermissionDenied || !item?.id) return;
+            const roomId = getActiveRoomId();
+            try {
+                await setDoc(doc(db, 'rooms', roomId, CLOUD_COLLECTIONS.items, String(item.id)), item, { merge: true });
+            } catch (err) {
+                handleFirestoreError(err, 'sync-item');
+            }
+        }
+
+        async function deleteItemFromCloud(itemId) {
+            saveState();
+            notifyOtherTabs({ type: 'delete-item', itemId, ts: Date.now() });
+            await pushSnapshotToCrossDeviceCloud(state);
+            if (!db || cloudPermissionDenied || !itemId) return;
+            const roomId = getActiveRoomId();
+            try {
+                await deleteDoc(doc(db, 'rooms', roomId, CLOUD_COLLECTIONS.items, String(itemId)));
+            } catch (err) {
+                handleFirestoreError(err, 'delete-item');
+            }
+        }
+
+        async function syncTransactionToCloud(tx) {
+            saveState();
+            notifyOtherTabs({ type: 'transaction', txId: tx.id, ts: Date.now() });
+            await pushSnapshotToCrossDeviceCloud(state);
+            if (!db || cloudPermissionDenied || !tx?.id) return;
+            const roomId = getActiveRoomId();
+            try {
+                await setDoc(doc(db, 'rooms', roomId, CLOUD_COLLECTIONS.transactions, String(tx.id)), tx, { merge: true });
+            } catch (err) {
+                handleFirestoreError(err, 'sync-tx');
+            }
+        }
+
+        async function syncAccountToCloud(account) {
+            saveState();
+            notifyOtherTabs({ type: 'account', accountId: account.id, ts: Date.now() });
+            await pushSnapshotToCrossDeviceCloud(state);
+            if (!db || cloudPermissionDenied || !account?.id) return;
+            const roomId = getActiveRoomId();
+            try {
+                await setDoc(doc(db, 'rooms', roomId, CLOUD_COLLECTIONS.accounts, String(account.id)), account, { merge: true });
+            } catch (err) {
+                handleFirestoreError(err, 'sync-account');
+            }
+        }
+
+        async function deleteAccountFromCloud(accountId) {
+            saveState();
+            notifyOtherTabs({ type: 'delete-account', accountId, ts: Date.now() });
+            await pushSnapshotToCrossDeviceCloud(state);
+            if (!db || cloudPermissionDenied || !accountId) return;
+            const roomId = getActiveRoomId();
+            try {
+                await deleteDoc(doc(db, 'rooms', roomId, CLOUD_COLLECTIONS.accounts, String(accountId)));
+            } catch (err) {
+                handleFirestoreError(err, 'delete-account');
+            }
+        }
+
+        function handleFirestoreError(err, source = 'firestore') {
+            const msg = String(err?.message || '').toLowerCase();
+            const code = String(err?.code || '').toLowerCase();
+            if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+                cloudPermissionDenied = true;
+                cloudUnsubscribers.forEach((fn) => {
+                    try { fn(); } catch (_) {}
+                });
+                cloudUnsubscribers = [];
+                cloudListenersAttached = false;
+                startRealtimeRelayLoop();
+                updateSyncBadge('Realtime Sync', true);
+
+                const now = Date.now();
+                if (now - lastRulesToastAt > 20000) {
+                    lastRulesToastAt = now;
+                    showToast(`Firestore ${source} ditolak Security Rules — sinkronisasi dialihkan ke kanal Realtime Sync.`, 'warning');
+                }
+                return;
+            }
+            console.warn(`Firestore ${source} notice:`, err);
+            startRealtimeRelayLoop();
+            updateSyncBadge('Realtime Sync', true);
+        }
+
+        // -------------------------------------------------------------------
+        // 3. HELPER UI, TOAST, PASSWORD & PWA
+        // -------------------------------------------------------------------
+        function refreshIcons() {
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons();
+            }
         }
 
         function showToast(message, type = 'info') {
             const container = document.getElementById('toast-container');
             if (!container) return;
 
-            const styleMap = {
-                success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
-                error: 'bg-rose-950/95 border-rose-500/50 text-rose-100',
-                warning: 'bg-amber-950/95 border-amber-500/50 text-amber-100',
-                info: 'bg-slate-900/95 border-slate-700 text-slate-100'
+            const palette = {
+                success: 'bg-emerald-950/95 text-emerald-100 border-emerald-700',
+                error: 'bg-rose-950/95 text-rose-100 border-rose-700',
+                warning: 'bg-amber-950/95 text-amber-100 border-amber-700',
+                info: 'bg-slate-900/95 text-slate-100 border-slate-700'
             };
 
             const toast = document.createElement('div');
-            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs sm:text-sm font-semibold transition-all duration-300 ${styleMap[type] || styleMap.info}`;
+            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs sm:text-sm font-semibold leading-snug transition-all duration-300 ${palette[type] || palette.info}`;
             toast.textContent = message;
-
             container.appendChild(toast);
+
             setTimeout(() => {
-                toast.classList.add('opacity-0', 'translate-y-1');
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
                 setTimeout(() => toast.remove(), 250);
             }, 3400);
         }
 
-        function updateSyncBadge(labelText, isLive = false) {
-            const badge = document.getElementById('cloud-sync-badge');
-            if (!badge) return;
-            if (isLive) {
-                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0';
-                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>${escapeHtml(labelText)}`;
-            } else {
-                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0';
-                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>${escapeHtml(labelText)}`;
-            }
-        }
-
-        window.togglePasswordVisibility = function (inputId, btnId) {
+        function togglePasswordVisibility(inputId, btnId) {
             const input = document.getElementById(inputId);
             const btn = document.getElementById(btnId);
             if (!input) return;
-            const nextType = input.type === 'password' ? 'text' : 'password';
-            input.type = nextType;
+
+            const isPassword = input.type === 'password';
+            input.type = isPassword ? 'text' : 'password';
 
             if (btn) {
-                const openEl = btn.querySelector('[data-eye-icon="open"]');
-                const closedEl = btn.querySelector('[data-eye-icon="closed"]');
-                if (openEl && closedEl) {
-                    if (nextType === 'text') {
-                        openEl.classList.add('hidden');
-                        closedEl.classList.remove('hidden');
-                    } else {
-                        openEl.classList.remove('hidden');
-                        closedEl.classList.add('hidden');
-                    }
+                const openIcon = btn.querySelector('[data-eye-icon="open"]');
+                const closedIcon = btn.querySelector('[data-eye-icon="closed"]');
+                if (openIcon && closedIcon) {
+                    openIcon.classList.toggle('hidden', isPassword);
+                    closedIcon.classList.toggle('hidden', !isPassword);
                 }
             }
-        };
-
-        function resetAllPasswordFields() {
-            const pairs = [
-                ['login-password', 'toggle-login-password-btn'],
-                ['acc-password', 'toggle-acc-password-btn'],
-                ['edit-acc-password', 'toggle-edit-acc-password-btn']
-            ];
-            pairs.forEach(([inputId, btnId]) => {
-                const input = document.getElementById(inputId);
-                const btn = document.getElementById(btnId);
-                if (input) input.type = 'password';
-                if (btn) {
-                    btn.querySelector('[data-eye-icon="open"]')?.classList.remove('hidden');
-                    btn.querySelector('[data-eye-icon="closed"]')?.classList.add('hidden');
-                }
-            });
         }
 
-        function isKeyAdmin() {
-            return Boolean(currentUser && currentUser.role === 'KEY_ADMIN');
-        }
-
-        function mergeItemsList(baseList = [], incomingList = []) {
-            const merged = [];
-            (Array.isArray(baseList) ? baseList : []).forEach((it) => {
-                if (it && (it.code || it.name)) {
-                    importedOrSyncedItemPush(merged, {
-                        ...it,
-                        id: String(it.id || it.code),
-                        stock: Number(it.stock) || 0,
-                        minStock: Number(it.minStock) || 0
-                    });
-                }
-            });
-            (Array.isArray(incomingList) ? incomingList : []).forEach((it) => {
-                if (it && (it.code || it.name)) {
-                    importedOrSyncedItemPush(merged, {
-                        ...it,
-                        id: String(it.id || it.code),
-                        stock: Number(it.stock) || 0,
-                        minStock: Number(it.minStock) || 0
-                    });
-                }
-            });
-            return merged;
-        }
-
-        function mergeTransactionsList(baseList = [], incomingList = []) {
-            const txMap = new Map();
-            [...(Array.isArray(baseList) ? baseList : []), ...(Array.isArray(incomingList) ? incomingList : [])].forEach((tx) => {
-                if (!tx || (!tx.itemCode && !tx.itemName)) return;
-                const key = String(tx.id || `${tx.itemCode || ''}-${tx.timestamp || 0}-${tx.qty || 0}`);
-                const normalized = {
-                    ...tx,
-                    id: key,
-                    timestamp: Number(tx.timestamp) || Date.now()
-                };
-                const prev = txMap.get(key);
-                if (!prev || (Number(normalized.updatedAt || normalized.timestamp || 0) >= Number(prev.updatedAt || prev.timestamp || 0))) {
-                    txMap.set(key, normalized);
-                }
-            });
-            return Array.from(txMap.values()).sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
-        }
-
-        // PWA Install Handler
         window.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             deferredInstallPrompt = e;
         });
 
-        window.triggerInstallApp = async function () {
+        async function triggerInstallApp() {
             if (deferredInstallPrompt) {
-                try {
-                    deferredInstallPrompt.prompt();
-                    await deferredInstallPrompt.userChoice;
-                } catch (_) {}
+                deferredInstallPrompt.prompt();
+                await deferredInstallPrompt.userChoice.catch(() => {});
                 deferredInstallPrompt = null;
                 return;
             }
+            openInstallGuideModal();
+        }
+
+        function openInstallGuideModal() {
             document.getElementById('install-guide-modal')?.classList.remove('hidden');
             refreshIcons();
-        };
+        }
 
-        window.closeInstallGuideModal = function () {
+        function closeInstallGuideModal() {
             document.getElementById('install-guide-modal')?.classList.add('hidden');
-        };
+        }
 
         // -------------------------------------------------------------------
-        // 4. OTENTIKASI & HAK AKSES ROLE
+        // 4. AUTENTIKASI & SESI
         // -------------------------------------------------------------------
+        function isKeyAdmin() {
+            return currentUser && currentUser.role === 'KEY_ADMIN';
+        }
+
         function applyRolePermissions() {
             const keyAdmin = isKeyAdmin();
             document.querySelectorAll('.key-admin-only').forEach((el) => {
@@ -1435,29 +1486,55 @@
 
             const roleBadge = document.getElementById('role-badge');
             if (roleBadge && currentUser) {
-                roleBadge.textContent = currentUser.role === 'KEY_ADMIN' ? 'KEY ADMIN' : 'ADMIN';
+                roleBadge.textContent = keyAdmin ? 'KEY ADMIN' : 'ADMIN';
+                roleBadge.className = keyAdmin
+                    ? 'hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30'
+                    : 'hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-400/30';
             }
         }
 
-        function showAppShell() {
-            document.getElementById('auth-screen')?.classList.add('hidden');
-            document.getElementById('app-shell')?.classList.remove('hidden');
+        function handleLogin(event) {
+            event.preventDefault();
+            state = loadState();
 
-            const subtitleEl = document.getElementById('active-user-subtitle');
-            if (subtitleEl && currentUser) {
-                subtitleEl.textContent = `${currentUser.name} (${currentUser.email})`;
+            const emailInput = document.getElementById('login-email');
+            const passwordInput = document.getElementById('login-password');
+            const email = String(emailInput?.value || '').trim().toLowerCase();
+            const password = String(passwordInput?.value || '');
+
+            if (!email || !password) {
+                showToast('Masukkan email dan password terlebih dahulu.', 'warning');
+                return;
             }
 
-            applyRolePermissions();
-            switchTab(currentTab || 'stock');
-            renderAll();
-            ensureCloudReady().then((ready) => {
-                if (ready) fetchCloudStateNow();
-            });
+            const matchedAccount = state.accounts.find(
+                (acc) => String(acc.email || '').trim().toLowerCase() === email && String(acc.password || '') === password
+            );
+
+            if (!matchedAccount) {
+                showToast('Email atau password tidak sesuai. Periksa kembali kredensial akun Anda.', 'error');
+                return;
+            }
+
+            currentUser = {
+                id: matchedAccount.id,
+                name: matchedAccount.name,
+                email: matchedAccount.email,
+                role: matchedAccount.role
+            };
+
+            safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
+            if (passwordInput) passwordInput.value = '';
+
+            enterAppShell();
+            showToast(`Selamat datang, ${currentUser.name}!`, 'success');
         }
 
-        function showAuthScreen() {
+        function handleLogout() {
             stopCameraScanner();
+            currentUser = null;
+            safeRemoveStorage(SESSION_KEY);
+
             document.getElementById('app-shell')?.classList.add('hidden');
             document.getElementById('auth-screen')?.classList.remove('hidden');
 
@@ -1465,56 +1542,30 @@
             const passInput = document.getElementById('login-password');
             if (emailInput) emailInput.value = '';
             if (passInput) passInput.value = '';
-            resetAllPasswordFields();
             refreshIcons();
         }
 
-        window.handleLogin = async function (event) {
-            if (event) event.preventDefault();
-            const emailInput = document.getElementById('login-email');
-            const passInput = document.getElementById('login-password');
+        function enterAppShell() {
+            document.getElementById('auth-screen')?.classList.add('hidden');
+            document.getElementById('app-shell')?.classList.remove('hidden');
 
-            const email = String(emailInput?.value || '').trim().toLowerCase();
-            const password = String(passInput?.value || '');
-
-            const ready = await ensureCloudReady();
-            if (ready) {
-                await fetchCloudStateNow();
+            const subtitle = document.getElementById('active-user-subtitle');
+            if (subtitle && currentUser) {
+                subtitle.textContent = `${currentUser.name} (${currentUser.email})`;
             }
 
-            if (!Array.isArray(state.accounts) || state.accounts.length === 0) {
-                state.accounts = DEFAULT_ACCOUNTS.map((a) => ({ ...a }));
-            }
-
-            const matched = state.accounts.find(
-                (acc) => String(acc.email || '').trim().toLowerCase() === email && String(acc.password || '') === password
-            );
-
-            if (!matched) {
-                showToast('Email atau password tidak sesuai.', 'error');
-                return;
-            }
-
-            currentUser = { ...matched };
-            safeWriteStorage(SESSION_KEY, JSON.stringify({ id: matched.id, email: matched.email }));
-            showAppShell();
-            showToast(`Selamat datang, ${matched.name}!`, 'success');
-        };
-
-        window.handleLogout = function () {
-            currentUser = null;
-            safeRemoveStorage(SESSION_KEY);
-            showAuthScreen();
-            showToast('Anda telah keluar dari sesi.', 'info');
-        };
+            applyRolePermissions();
+            switchTab('stock');
+            refreshIcons();
+        }
 
         // -------------------------------------------------------------------
-        // 5. NAVIGASI TAB
+        // 5. NAVIGASI TAB & RENDER UTAMA
         // -------------------------------------------------------------------
-        window.switchTab = function (tabName) {
+        function switchTab(tabName) {
             currentTab = tabName;
 
-            if (tabName !== 'scan') {
+            if (tabName !== 'scan' && isScanning) {
                 stopCameraScanner();
             }
 
@@ -1524,66 +1575,71 @@
             document.getElementById(`tab-${tabName}`)?.classList.remove('hidden');
 
             document.querySelectorAll('.tab-btn').forEach((btn) => {
-                const isActive = btn.id === `tab-btn-${tabName}`;
-                btn.classList.toggle('border-blue-500', isActive);
-                btn.classList.toggle('text-white', isActive);
-                btn.classList.toggle('font-bold', isActive);
-                btn.classList.toggle('border-transparent', !isActive);
-                btn.classList.toggle('text-slate-400', !isActive);
-                btn.classList.toggle('font-semibold', !isActive);
+                btn.className = 'tab-btn flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap transition';
             });
 
-            if (tabName === 'scan') {
-                renderTxItemOptions();
-                updateSelectedItemPreview();
-            } else if (tabName === 'history') {
-                renderHistoryList();
-            } else if (tabName === 'accounts') {
-                renderAccountList();
-            } else if (tabName === 'stock') {
-                renderStockList();
+            const activeBtn = document.getElementById(`tab-btn-${tabName}`);
+            if (activeBtn) {
+                activeBtn.className = 'tab-btn flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-blue-500 text-white whitespace-nowrap transition';
             }
 
+            renderActiveTab();
             refreshIcons();
-        };
-
-        // -------------------------------------------------------------------
-        // 6. STOK BARANG & CRUD ITEM
-        // -------------------------------------------------------------------
-        window.toggleLowStockFilter = function () {
-            filterLowStockOnly = !filterLowStockOnly;
-            const btn = document.getElementById('btn-filter-low-toggle');
-            if (btn) {
-                btn.classList.toggle('bg-rose-600', filterLowStockOnly);
-                btn.classList.toggle('text-white', filterLowStockOnly);
-                btn.classList.toggle('border-rose-600', filterLowStockOnly);
-            }
-            renderStockList();
-        };
-
-        function renderStats() {
-            const totalItems = state.items.length;
-            const totalUnits = state.items.reduce((sum, item) => sum + (Number(item.stock) || 0), 0);
-            const lowStockCount = state.items.filter((item) => (Number(item.stock) || 0) <= (Number(item.minStock) || 0)).length;
-
-            const elItems = document.getElementById('stat-total-items');
-            const elUnits = document.getElementById('stat-total-units');
-            const elLow = document.getElementById('stat-low-stock');
-
-            if (elItems) elItems.textContent = String(totalItems);
-            if (elUnits) elUnits.textContent = String(totalUnits);
-            if (elLow) elLow.textContent = String(lowStockCount);
         }
 
-        window.renderStockList = function () {
-            renderStats();
+        function renderActiveTab() {
+            if (!currentUser) return;
+            if (currentTab === 'stock') {
+                renderStockList();
+            } else if (currentTab === 'scan') {
+                populateTxItemSelect();
+                updateSelectedItemPreview();
+            } else if (currentTab === 'history') {
+                renderHistoryList();
+            } else if (currentTab === 'accounts') {
+                renderAccountList();
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // 6. STOK BARANG & SUMMARY
+        // -------------------------------------------------------------------
+        function toggleLowStockFilter() {
+            filterLowStockOnly = !filterLowStockOnly;
+            const btn = document.getElementById('btn-filter-low-toggle');
+            const hint = document.getElementById('low-stock-filter-hint');
+
+            if (btn) {
+                btn.className = filterLowStockOnly
+                    ? 'inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border border-rose-300 bg-rose-600 text-white shadow-sm transition'
+                    : 'inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-slate-700 transition';
+            }
+            if (hint) {
+                hint.textContent = filterLowStockOnly
+                    ? 'Menampilkan stok menipis (klik untuk reset)'
+                    : 'Klik untuk filter stok menipis';
+            }
+            renderStockList();
+        }
+
+        function renderStockList() {
             const container = document.getElementById('stock-list-container');
             if (!container) return;
 
-            const query = String(document.getElementById('stock-search-input')?.value || '').trim().toLowerCase();
-            const keyAdmin = isKeyAdmin();
+            const items = Array.isArray(state.items) ? state.items : [];
+            const totalUnits = items.reduce((sum, item) => sum + (Number(item.stock) || 0), 0);
+            const lowStockItems = items.filter((item) => (Number(item.stock) || 0) <= (Number(item.minStock) || 0));
 
-            const filtered = state.items.filter((item) => {
+            const totalItemsEl = document.getElementById('stat-total-items');
+            const totalUnitsEl = document.getElementById('stat-total-units');
+            const lowStockEl = document.getElementById('stat-low-stock');
+
+            if (totalItemsEl) totalItemsEl.textContent = String(items.length);
+            if (totalUnitsEl) totalUnitsEl.textContent = String(totalUnits);
+            if (lowStockEl) lowStockEl.textContent = String(lowStockItems.length);
+
+            const query = String(document.getElementById('stock-search-input')?.value || '').trim().toLowerCase();
+            const filtered = items.filter((item) => {
                 const stock = Number(item.stock) || 0;
                 const minStock = Number(item.minStock) || 0;
                 if (filterLowStockOnly && stock > minStock) return false;
@@ -1597,48 +1653,53 @@
 
             if (filtered.length === 0) {
                 container.innerHTML = `
-                    <div class="col-span-full bg-white rounded-2xl p-10 text-center border border-slate-200/80">
-                        <p class="text-sm font-bold text-slate-700">Tidak ada data barang yang cocok</p>
-                        <p class="text-xs text-slate-400 mt-1">Coba ubah kata kunci pencarian atau tambah barang baru.</p>
+                    <div class="col-span-full bg-white rounded-2xl p-10 border border-slate-200 text-center space-y-2">
+                        <p class="text-sm font-bold text-slate-700">Tidak ada barang yang cocok</p>
+                        <p class="text-xs text-slate-400">Ubah kata kunci pencarian atau filter stok menipis.</p>
                     </div>
                 `;
-                refreshIcons();
                 return;
             }
 
+            const keyAdmin = isKeyAdmin();
             container.innerHTML = filtered.map((item) => {
                 const stock = Number(item.stock) || 0;
                 const minStock = Number(item.minStock) || 0;
-                const isLow = stock <= minStock;
+                const isOut = stock <= 0;
+                const isLow = !isOut && stock <= minStock;
 
-                const statusBadge = isLow
-                    ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-100 text-rose-700">${stock === 0 ? 'HABIS' : 'MENIPIS'}</span>`
-                    : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-700">AMAN</span>`;
+                let statusBadge = `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">Aman</span>`;
+                let stockColor = 'text-slate-900';
+                if (isOut) {
+                    statusBadge = `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-rose-100 text-rose-700 border border-rose-200">Habis</span>`;
+                    stockColor = 'text-rose-600';
+                } else if (isLow) {
+                    statusBadge = `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-amber-100 text-amber-800 border border-amber-200">Menipis</span>`;
+                    stockColor = 'text-amber-600';
+                }
 
-                const adminActions = keyAdmin
-                    ? `
-                        <button type="button" onclick="openItemModal('${escapeHtml(item.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 transition">Edit</button>
-                        <button type="button" onclick="openDeleteConfirmModal('${escapeHtml(item.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-100 hover:bg-rose-200 text-rose-700 transition">Hapus</button>
-                    `
-                    : '';
+                const adminActions = keyAdmin ? `
+                    <button type="button" onclick="openItemModal('${item.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 transition">Edit</button>
+                    <button type="button" onclick="confirmDeleteItem('${item.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white transition">Hapus</button>
+                ` : '';
 
                 return `
-                    <div class="bg-white rounded-2xl p-5 border ${isLow ? 'border-rose-200' : 'border-slate-200/80'} shadow-sm flex flex-col justify-between gap-4">
+                    <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-4">
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
-                                <span class="inline-block px-2.5 py-0.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-extrabold tracking-wide mb-1.5">${escapeHtml(item.code)}</span>
-                                <h3 class="text-base font-extrabold text-slate-900 truncate">${escapeHtml(item.name)}</h3>
-                                <p class="text-xs text-slate-500 mt-0.5">Satuan: <span class="font-bold text-slate-700">${escapeHtml(item.unit)}</span> • Min. stok: <span class="font-bold text-slate-700">${minStock}</span></p>
+                                <span class="inline-block px-2.5 py-0.5 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-extrabold tracking-wide">${escapeHtml(item.code)}</span>
+                                <h3 class="text-base font-extrabold text-slate-900 mt-1.5 truncate">${escapeHtml(item.name)}</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Satuan: <span class="font-semibold text-slate-700">${escapeHtml(item.unit)}</span> • Min. stok: <span class="font-semibold text-slate-700">${minStock}</span></p>
                             </div>
                             <div class="text-right shrink-0">
-                                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">STOK</span>
-                                <span class="text-2xl font-extrabold ${isLow ? 'text-rose-600' : 'text-slate-900'}">${stock}</span>
+                                <span class="block text-[10px] font-bold uppercase text-slate-400">Stok</span>
+                                <span class="text-2xl font-extrabold ${stockColor}">${stock}</span>
                                 <div class="mt-1">${statusBadge}</div>
                             </div>
                         </div>
 
                         <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                            <button type="button" onclick="openQrModal('${escapeHtml(item.id)}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+                            <button type="button" onclick="openQrModal('${item.id}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-blue-600 text-white transition">
                                 <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
                                 <span>QR Label</span>
                             </button>
@@ -1651,184 +1712,130 @@
             }).join('');
 
             refreshIcons();
-        };
+        }
 
-        window.openItemModal = function (editId = '') {
+        function escapeHtml(val) {
+            return String(val ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        // -------------------------------------------------------------------
+        // 7. CRUD BARANG & QR LABEL
+        // -------------------------------------------------------------------
+        function openItemModal(editId = null) {
             if (!isKeyAdmin()) {
-                showToast('Hanya KEY ADMIN yang dapat menambah atau mengedit barang.', 'error');
+                showToast('Hanya KEY ADMIN yang dapat menambah atau mengedit barang.', 'warning');
                 return;
             }
 
             const modal = document.getElementById('item-modal');
-            const titleEl = document.getElementById('item-modal-title');
+            const title = document.getElementById('item-modal-title');
             const editIdInput = document.getElementById('item-edit-id');
             const codeInput = document.getElementById('item-code');
             const nameInput = document.getElementById('item-name');
             const unitInput = document.getElementById('item-unit');
-            const minInput = document.getElementById('item-min-stock');
+            const minStockInput = document.getElementById('item-min-stock');
 
             if (editId) {
-                const item = state.items.find((it) => it.id === editId);
-                if (!item) return;
-                if (titleEl) titleEl.textContent = 'Edit Data Barang';
-                if (editIdInput) editIdInput.value = item.id;
-                if (codeInput) codeInput.value = item.code;
-                if (nameInput) nameInput.value = item.name;
-                if (unitInput) unitInput.value = item.unit;
-                if (minInput) minInput.value = String(item.minStock ?? 0);
+                const found = state.items.find((i) => i.id === editId);
+                if (!found) return;
+                if (title) title.textContent = 'Edit Data Barang';
+                if (editIdInput) editIdInput.value = found.id;
+                if (codeInput) {
+                    codeInput.value = found.code;
+                    codeInput.disabled = true;
+                }
+                if (nameInput) nameInput.value = found.name;
+                if (unitInput) unitInput.value = found.unit;
+                if (minStockInput) minStockInput.value = String(found.minStock ?? 5);
             } else {
-                if (titleEl) titleEl.textContent = 'Tambah Barang Baru';
+                if (title) title.textContent = 'Tambah Barang Baru';
                 if (editIdInput) editIdInput.value = '';
-                if (codeInput) codeInput.value = '';
+                if (codeInput) {
+                    codeInput.value = '';
+                    codeInput.disabled = false;
+                }
                 if (nameInput) nameInput.value = '';
                 if (unitInput) unitInput.value = 'pcs';
-                if (minInput) minInput.value = '5';
+                if (minStockInput) minStockInput.value = '5';
             }
 
             modal?.classList.remove('hidden');
             refreshIcons();
-        };
+        }
 
-        window.closeItemModal = function () {
+        function closeItemModal() {
             document.getElementById('item-modal')?.classList.add('hidden');
-        };
+        }
 
-        window.handleItemFormSubmit = function (event) {
+        async function handleItemFormSubmit(event) {
             event.preventDefault();
-            if (!isKeyAdmin()) {
-                showToast('Akses ditolak: hanya KEY ADMIN.', 'error');
-                return;
-            }
+            if (!isKeyAdmin()) return;
 
             const editId = String(document.getElementById('item-edit-id')?.value || '').trim();
             const code = String(document.getElementById('item-code')?.value || '').trim().toUpperCase();
             const name = String(document.getElementById('item-name')?.value || '').trim();
             const unit = String(document.getElementById('item-unit')?.value || '').trim();
-            const minStock = Math.max(0, parseInt(document.getElementById('item-min-stock')?.value, 10) || 0);
+            const minStock = Math.max(0, parseInt(document.getElementById('item-min-stock')?.value || '0', 10) || 0);
 
             if (!code || !name || !unit) {
-                showToast('Kode, nama, dan satuan barang wajib diisi.', 'warning');
+                showToast('Lengkapi kode, nama, dan satuan barang.', 'warning');
                 return;
             }
 
-            openYesNoConfirmModal({
-                title: editId ? 'Simpan Perubahan Barang' : 'Simpan Barang Baru',
-                message: editId
-                    ? `Simpan perubahan data barang ${code} - ${name}?`
-                    : `Tambahkan barang baru ${code} - ${name} (Stok awal: 0 ${unit})?`,
-                onConfirm: async () => {
-                    try {
-                        let targetItem;
-                        if (editId) {
-                            const existing = state.items.find((it) => it.id === editId);
-                            if (!existing) {
-                                showToast('Barang tidak ditemukan.', 'error');
-                                return;
-                            }
-                            existing.code = code;
-                            existing.name = name;
-                            existing.unit = unit;
-                            existing.minStock = minStock;
-                            targetItem = existing;
-                        } else {
-                            const existingIdx = state.items.findIndex(
-                                (it) => it.id === code || String(it.code || '').toUpperCase() === code
-                            );
-                            if (existingIdx >= 0) {
-                                targetItem = {
-                                    ...state.items[existingIdx],
-                                    id: code,
-                                    code,
-                                    name,
-                                    unit,
-                                    minStock
-                                };
-                                state.items[existingIdx] = targetItem;
-                            } else {
-                                targetItem = {
-                                    id: code,
-                                    code,
-                                    name,
-                                    unit,
-                                    stock: 0,
-                                    minStock
-                                };
-                                state.items.push(targetItem);
-                            }
-                        }
-
-                        saveState();
-                        renderAll();
-                        closeItemModal();
-                        await saveItemToCloud(targetItem);
-
-                        showToast(
-                            editId
-                                ? `Barang ${code} - ${name} berhasil diperbarui.`
-                                : `Barang baru ${code} - ${name} berhasil ditambahkan.`,
-                            'success'
-                        );
-                    } catch (err) {
-                        console.error('Gagal menyimpan barang:', err);
-                        showToast('Terjadi kesalahan saat menyimpan barang.', 'error');
-                    }
+            if (editId) {
+                const idx = state.items.findIndex((i) => i.id === editId);
+                if (idx !== -1) {
+                    const updatedItem = { ...state.items[idx], name, unit, minStock };
+                    state.items[idx] = updatedItem;
+                    await syncItemToCloud(updatedItem);
+                    showToast(`Barang ${updatedItem.code} diperbarui.`, 'success');
                 }
-            });
-        };
-
-        window.openDeleteConfirmModal = function (itemId) {
-            if (!isKeyAdmin()) {
-                showToast('Hanya KEY ADMIN yang dapat menghapus barang.', 'error');
-                return;
+            } else {
+                const duplicate = state.items.some((i) => String(i.code).toUpperCase() === code);
+                if (duplicate) {
+                    showToast(`Kode barang "${code}" sudah terdaftar.`, 'error');
+                    return;
+                }
+                const newItem = {
+                    id: code,
+                    code,
+                    name,
+                    unit,
+                    stock: 0,
+                    minStock
+                };
+                state.items.unshift(newItem);
+                await syncItemToCloud(newItem);
+                showToast(`Barang baru "${code}" ditambahkan.`, 'success');
             }
-            const item = state.items.find((it) => it.id === itemId);
-            if (!item) return;
 
-            openYesNoConfirmModal({
-                title: 'Hapus Barang',
-                message: `Apakah Anda yakin ingin menghapus barang ${item.code} - ${item.name}?`,
-                onConfirm: async () => {
-                    state.items = state.items.filter((it) => it.id !== itemId);
-                    saveState();
-                    renderAll();
-                    await deleteItemFromCloud(itemId);
-                    showToast(`Barang ${item.code} - ${item.name} berhasil dihapus.`, 'success');
-                }
-            });
-        };
-
-        function openYesNoConfirmModal({ title, message, onConfirm }) {
-            pendingConfirmAction = onConfirm || null;
-            pendingDeleteAction = onConfirm || null;
-
-            const titleEl = document.getElementById('confirm-delete-title');
-            const msgEl = document.getElementById('confirm-delete-message');
-            if (titleEl) titleEl.textContent = title || 'Konfirmasi';
-            if (msgEl) msgEl.textContent = message || 'Apakah Anda yakin?';
-
-            document.getElementById('confirm-delete-modal')?.classList.remove('hidden');
-            refreshIcons();
+            closeItemModal();
+            renderStockList();
         }
 
-        window.closeYesNoConfirmModal = function () {
-            pendingConfirmAction = null;
-            pendingDeleteAction = null;
-            document.getElementById('confirm-delete-modal')?.classList.add('hidden');
-        };
+        function confirmDeleteItem(itemId) {
+            if (!isKeyAdmin()) return;
+            const found = state.items.find((i) => i.id === itemId);
+            if (!found) return;
 
-        window.executeYesNoConfirm = async function () {
-            const action = pendingConfirmAction || pendingDeleteAction;
-            closeYesNoConfirmModal();
-            if (typeof action === 'function') {
-                await action();
-            }
-        };
+            openYesNoConfirmModal(
+                'Hapus Barang',
+                `Yakin ingin menghapus barang "${found.code} - ${found.name}"?`,
+                async () => {
+                    state.items = state.items.filter((i) => i.id !== itemId);
+                    await deleteItemFromCloud(itemId);
+                    renderStockList();
+                    showToast(`Barang ${found.code} dihapus.`, 'success');
+                }
+            );
+        }
 
-        // -------------------------------------------------------------------
-        // 7. QR LABEL & UNDUH GAMBAR DENGAN KETERANGAN PRODUK
-        // -------------------------------------------------------------------
-        window.openQrModal = function (itemId) {
-            const item = state.items.find((it) => it.id === itemId || it.code === itemId);
+        function openQrModal(itemId) {
+            const item = state.items.find((i) => i.id === itemId);
             if (!item) return;
 
             document.getElementById('qr-label-code').textContent = item.code;
@@ -1840,156 +1847,98 @@
                 qrContainer.innerHTML = '';
                 if (window.QRCode) {
                     new window.QRCode(qrContainer, {
-                        text: String(item.code),
-                        width: 176,
-                        height: 176,
+                        text: JSON.stringify({ code: item.code, name: item.name }),
+                        width: 168,
+                        height: 168,
                         colorDark: '#0f172a',
                         colorLight: '#ffffff',
-                        correctLevel: window.QRCode.CorrectLevel.H
+                        correctLevel: window.QRCode.CorrectLevel.M
                     });
                 }
             }
 
             document.getElementById('qr-modal')?.classList.remove('hidden');
             refreshIcons();
-        };
+        }
 
-        window.closeQrModal = function () {
+        function closeQrModal() {
             document.getElementById('qr-modal')?.classList.add('hidden');
-        };
+        }
 
-        window.downloadQrLabelImage = function () {
-            const codeText = document.getElementById('qr-label-code')?.textContent || 'ITEM';
-            const nameText = document.getElementById('qr-label-name')?.textContent || 'Produk';
-            const unitText = document.getElementById('qr-label-unit')?.textContent || '';
-            const qrContainer = document.getElementById('qr-code-canvas');
+        function downloadQrLabelImage() {
+            const code = document.getElementById('qr-label-code')?.textContent || 'QR-ITEM';
+            const canvas = document.querySelector('#qr-code-canvas canvas');
+            const img = document.querySelector('#qr-code-canvas img');
 
-            const canvas = document.createElement('canvas');
-            const width = 560;
-            const height = 700;
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, width, height);
-
-            ctx.strokeStyle = '#cbd5e1';
-            ctx.lineWidth = 4;
-            ctx.strokeRect(24, 24, width - 48, height - 48);
-
-            ctx.fillStyle = '#1d4ed8';
-            ctx.font = 'bold 28px Inter, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(codeText, width / 2, 95);
-
-            ctx.fillStyle = '#0f172a';
-            ctx.font = 'bold 30px Inter, sans-serif';
-            const words = nameText.split(' ');
-            let line = '';
-            let y = 148;
-            for (let i = 0; i < words.length; i++) {
-                const testLine = line + words[i] + ' ';
-                if (ctx.measureText(testLine).width > width - 90 && line !== '') {
-                    ctx.fillText(line.trim(), width / 2, y);
-                    line = words[i] + ' ';
-                    y += 38;
-                } else {
-                    line = testLine;
-                }
-            }
-            if (line.trim()) {
-                ctx.fillText(line.trim(), width / 2, y);
+            let dataUrl = '';
+            if (canvas) {
+                dataUrl = canvas.toDataURL('image/png');
+            } else if (img && img.src) {
+                dataUrl = img.src;
             }
 
-            const qrSize = 310;
-            const qrX = (width - qrSize) / 2;
-            const qrY = Math.max(210, y + 24);
-
-            const imgEl = qrContainer?.querySelector('img');
-            const canvasEl = qrContainer?.querySelector('canvas');
-
-            const finishDownload = () => {
-                ctx.fillStyle = '#475569';
-                ctx.font = '600 24px Inter, sans-serif';
-                ctx.fillText(unitText, width / 2, qrY + qrSize + 52);
-
-                const link = document.createElement('a');
-                link.download = `${codeText}_QR_Label.png`;
-                link.href = canvas.toDataURL('image/png');
-                link.click();
-                showToast(`Label QR ${codeText} berhasil diunduh.`, 'success');
-            };
-
-            if (canvasEl) {
-                ctx.drawImage(canvasEl, qrX, qrY, qrSize, qrSize);
-                finishDownload();
-            } else if (imgEl && imgEl.src) {
-                const tempImg = new Image();
-                tempImg.onload = () => {
-                    ctx.drawImage(tempImg, qrX, qrY, qrSize, qrSize);
-                    finishDownload();
-                };
-                tempImg.src = imgEl.src;
-            } else {
-                finishDownload();
+            if (!dataUrl) {
+                showToast('QR Code belum siap diunduh.', 'warning');
+                return;
             }
-        };
+
+            const link = document.createElement('a');
+            link.href = dataUrl;
+            link.download = `${code}-QR.png`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast(`Label QR ${code} diunduh.`, 'success');
+        }
 
         // -------------------------------------------------------------------
-        // 8. SCANNER QR & TRANSAKSI STOK (IN / OUT)
+        // 8. SCANNER QR & TRANSAKSI IN / OUT
         // -------------------------------------------------------------------
-        window.setTxMode = function (mode) {
+        function setTxMode(mode) {
             txMode = mode === 'OUT' ? 'OUT' : 'IN';
-
             const btnIn = document.getElementById('btn-mode-in');
             const btnOut = document.getElementById('btn-mode-out');
             const submitBtn = document.getElementById('btn-submit-tx');
 
             if (txMode === 'IN') {
-                btnIn?.classList.add('bg-emerald-600', 'text-white', 'shadow', 'font-extrabold');
-                btnIn?.classList.remove('text-slate-600', 'hover:text-slate-900', 'font-bold');
-
-                btnOut?.classList.remove('bg-rose-600', 'text-white', 'shadow', 'font-extrabold');
-                btnOut?.classList.add('text-slate-600', 'hover:text-slate-900', 'font-bold');
-
+                if (btnIn) btnIn.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-2 transition';
+                if (btnOut) btnOut.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition';
                 if (submitBtn) {
                     submitBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition';
-                    submitBtn.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Masuk</span>`;
+                    submitBtn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Masuk</span>';
                 }
             } else {
-                btnOut?.classList.add('bg-rose-600', 'text-white', 'shadow', 'font-extrabold');
-                btnOut?.classList.remove('text-slate-600', 'hover:text-slate-900', 'font-bold');
-
-                btnIn?.classList.remove('bg-emerald-600', 'text-white', 'shadow', 'font-extrabold');
-                btnIn?.classList.add('text-slate-600', 'hover:text-slate-900', 'font-bold');
-
+                if (btnOut) btnOut.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-rose-600 text-white shadow flex items-center justify-center gap-2 transition';
+                if (btnIn) btnIn.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition';
                 if (submitBtn) {
                     submitBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 transition';
-                    submitBtn.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Keluar</span>`;
+                    submitBtn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Keluar</span>';
                 }
             }
-
             refreshIcons();
-        };
+        }
 
-        function renderTxItemOptions(selectedCode = '') {
+        function populateTxItemSelect(selectedCode = '') {
             const select = document.getElementById('tx-item-select');
             if (!select) return;
 
             const currentVal = selectedCode || select.value;
-            select.innerHTML = state.items
-                .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.code)} — ${escapeHtml(item.name)} (Stok: ${Number(item.stock) || 0} ${escapeHtml(item.unit)})</option>`)
-                .join('');
+            select.innerHTML = state.items.map((item) => {
+                return `<option value="${escapeHtml(item.code)}">${escapeHtml(item.code)} — ${escapeHtml(item.name)} (Stok: ${Number(item.stock) || 0} ${escapeHtml(item.unit)})</option>`;
+            }).join('');
 
-            if (currentVal && state.items.some((it) => it.id === currentVal)) {
+            if (currentVal && state.items.some((i) => i.code === currentVal)) {
                 select.value = currentVal;
+            } else if (state.items[0]) {
+                select.value = state.items[0].code;
             }
+
+            updateSelectedItemPreview();
         }
 
-        window.updateSelectedItemPreview = function () {
-            const select = document.getElementById('tx-item-select');
-            const item = state.items.find((it) => it.id === select?.value);
+        function updateSelectedItemPreview() {
+            const code = document.getElementById('tx-item-select')?.value;
+            const item = state.items.find((i) => i.code === code);
 
             const nameEl = document.getElementById('preview-item-name');
             const metaEl = document.getElementById('preview-item-meta');
@@ -2002,60 +1951,126 @@
                 return;
             }
 
-            const stock = Number(item.stock) || 0;
-            const minStock = Number(item.minStock) || 0;
             if (nameEl) nameEl.textContent = item.name;
-            if (metaEl) metaEl.textContent = `Kode: ${item.code} • Satuan: ${item.unit} • Min. stok: ${minStock}`;
-            if (stockEl) {
-                stockEl.textContent = `${stock} ${item.unit}`;
-                stockEl.className = `text-lg font-extrabold ${stock <= minStock ? 'text-rose-600' : 'text-blue-600'}`;
-            }
-        };
+            if (metaEl) metaEl.textContent = `Kode: ${item.code} • Satuan: ${item.unit} • Min. stok: ${item.minStock}`;
+            if (stockEl) stockEl.textContent = String(Number(item.stock) || 0);
+        }
 
-        window.handleTxSubmit = async function (event) {
+        async function startCameraScanner() {
+            if (isScanning || !window.Html5Qrcode) {
+                if (!window.Html5Qrcode) showToast('Library scanner kamera tidak tersedia.', 'error');
+                return;
+            }
+
+            try {
+                if (!html5QrCode) {
+                    html5QrCode = new window.Html5Qrcode('qr-reader');
+                }
+                document.getElementById('scanner-placeholder')?.classList.add('hidden');
+                document.getElementById('scanner-laser-overlay')?.classList.remove('hidden');
+
+                await html5QrCode.start(
+                    { facingMode: 'environment' },
+                    { fps: 10, qrbox: { width: 220, height: 220 } },
+                    (decodedText) => handleDecodedQrText(decodedText),
+                    () => {}
+                );
+
+                isScanning = true;
+                document.getElementById('btn-start-camera')?.setAttribute('disabled', 'true');
+                document.getElementById('btn-stop-camera')?.removeAttribute('disabled');
+                const pill = document.getElementById('scanner-status-pill');
+                if (pill) {
+                    pill.textContent = 'Kamera Aktif';
+                    pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
+                }
+            } catch (err) {
+                console.warn('Camera start error:', err);
+                document.getElementById('scanner-placeholder')?.classList.remove('hidden');
+                document.getElementById('scanner-laser-overlay')?.classList.add('hidden');
+                showToast('Gagal mengakses kamera. Pastikan izin kamera diizinkan.', 'error');
+            }
+        }
+
+        async function stopCameraScanner() {
+            if (!html5QrCode || !isScanning) return;
+            try {
+                await html5QrCode.stop();
+                await html5QrCode.clear();
+            } catch (_) {}
+
+            isScanning = false;
+            document.getElementById('btn-start-camera')?.removeAttribute('disabled');
+            document.getElementById('btn-stop-camera')?.setAttribute('disabled', 'true');
+            document.getElementById('scanner-placeholder')?.classList.remove('hidden');
+            document.getElementById('scanner-laser-overlay')?.classList.add('hidden');
+
+            const pill = document.getElementById('scanner-status-pill');
+            if (pill) {
+                pill.textContent = 'Kamera Nonaktif';
+                pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600';
+            }
+        }
+
+        function handleDecodedQrText(rawText) {
+            let parsedCode = String(rawText || '').trim();
+            try {
+                const obj = JSON.parse(parsedCode);
+                if (obj && obj.code) parsedCode = String(obj.code).trim();
+            } catch (_) {}
+
+            const now = Date.now();
+            if (parsedCode === lastScannedCode && now - lastScanTime < 1800) return;
+            lastScannedCode = parsedCode;
+            lastScanTime = now;
+
+            const found = state.items.find((i) => String(i.code).toUpperCase() === parsedCode.toUpperCase());
+            if (!found) {
+                showToast(`QR "${parsedCode}" tidak ditemukan di daftar barang.`, 'warning');
+                return;
+            }
+
+            populateTxItemSelect(found.code);
+            showToast(`Terdeteksi: ${found.code} — ${found.name}`, 'success');
+        }
+
+        async function handleTxSubmit(event) {
             event.preventDefault();
-            if (!currentUser) {
-                showToast('Sesi login tidak ditemukan.', 'error');
-                return;
-            }
+            if (!currentUser) return;
 
-            const shiftSelect = document.getElementById('tx-shift');
-            const shift = String(shiftSelect?.value || '').trim();
-            if (!shift || !['Shift 1', 'Shift 2', 'Shift 3'].includes(shift)) {
-                showToast('Shift wajib dipilih (Shift 1, Shift 2, atau Shift 3).', 'warning');
-                shiftSelect?.focus();
-                return;
-            }
-
-            const itemId = document.getElementById('tx-item-select')?.value;
-            const qty = parseInt(document.getElementById('tx-qty')?.value, 10) || 0;
+            const code = document.getElementById('tx-item-select')?.value;
+            const shift = String(document.getElementById('tx-shift')?.value || '').trim();
+            const qty = Math.max(1, parseInt(document.getElementById('tx-qty')?.value || '0', 10) || 0);
             const note = String(document.getElementById('tx-note')?.value || '').trim();
 
-            const item = state.items.find((it) => it.id === itemId);
-            if (!item) {
-                showToast('Pilih barang terlebih dahulu.', 'warning');
+            const itemIdx = state.items.findIndex((i) => i.code === code);
+            if (itemIdx === -1) {
+                showToast('Pilih barang yang valid.', 'warning');
                 return;
             }
-            if (qty <= 0) {
-                showToast('Jumlah transaksi harus lebih dari 0.', 'warning');
+            if (!shift) {
+                showToast('Pilih shift terlebih dahulu.', 'warning');
                 return;
             }
 
+            const item = state.items[itemIdx];
             const stockBefore = Number(item.stock) || 0;
+
             if (txMode === 'OUT' && qty > stockBefore) {
-                showToast(`Stok tidak cukup! Stok tersedia: ${stockBefore} ${item.unit}.`, 'error');
+                showToast(`Stok ${item.code} tidak mencukupi (tersedia: ${stockBefore} ${item.unit}).`, 'error');
                 return;
             }
 
             const stockAfter = txMode === 'IN' ? stockBefore + qty : stockBefore - qty;
-            item.stock = stockAfter;
+            const updatedItem = { ...item, stock: stockAfter };
+            state.items[itemIdx] = updatedItem;
 
-            const txObj = {
-                id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                itemId: item.id,
-                itemCode: item.code,
-                itemName: item.name,
-                unit: item.unit,
+            const txRecord = {
+                id: 'tx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+                itemId: updatedItem.id,
+                itemCode: updatedItem.code,
+                itemName: updatedItem.name,
+                unit: updatedItem.unit,
                 shift,
                 type: txMode,
                 qty,
@@ -2067,421 +2082,292 @@
                 timestamp: Date.now()
             };
 
-            state.transactions.push(txObj);
-            saveState();
-            renderAll();
+            state.transactions.unshift(txRecord);
 
-            if (shiftSelect) shiftSelect.value = '';
+            await syncItemToCloud(updatedItem);
+            await syncTransactionToCloud(txRecord);
+
             document.getElementById('tx-qty').value = '1';
             document.getElementById('tx-note').value = '';
-
-            await saveTransactionToCloud(txObj, item);
-
-            showToast(
-                `Transaksi ${txMode} (${shift}, ${qty} ${item.unit}) untuk ${item.code} - ${item.name} berhasil! Stok kini: ${stockAfter}.`,
-                'success'
-            );
-        };
-
-        window.startCameraScanner = async function () {
-            if (isScanning || !window.Html5Qrcode) return;
-
-            const placeholder = document.getElementById('scanner-placeholder');
-            const laser = document.getElementById('scanner-laser-overlay');
-            const pill = document.getElementById('scanner-status-pill');
-            const btnStart = document.getElementById('btn-start-camera');
-            const btnStop = document.getElementById('btn-stop-camera');
-
-            try {
-                if (!html5QrCode) {
-                    html5QrCode = new window.Html5Qrcode('qr-reader');
-                }
-                await html5QrCode.start(
-                    { facingMode: 'environment' },
-                    { fps: 10, qrbox: { width: 220, height: 220 } },
-                    (decodedText) => {
-                        const cleanCode = String(decodedText || '').trim().toUpperCase();
-                        const now = Date.now();
-                        if (!cleanCode || (cleanCode === lastScannedCode && now - lastScanTime < 1800)) return;
-                        lastScannedCode = cleanCode;
-                        lastScanTime = now;
-
-                        const found = state.items.find(
-                            (it) => String(it.code || '').toUpperCase() === cleanCode || String(it.id || '').toUpperCase() === cleanCode
-                        );
-                        if (found) {
-                            renderTxItemOptions(found.id);
-                            updateSelectedItemPreview();
-                            showToast(`QR terdeteksi: ${found.code} - ${found.name}`, 'success');
-                        } else {
-                            showToast(`Kode QR "${cleanCode}" tidak ditemukan di daftar barang.`, 'warning');
-                        }
-                    },
-                    () => {}
-                );
-
-                isScanning = true;
-                placeholder?.classList.add('hidden');
-                laser?.classList.remove('hidden');
-                if (pill) {
-                    pill.textContent = 'Kamera Aktif';
-                    pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
-                }
-                if (btnStart) btnStart.disabled = true;
-                if (btnStop) btnStop.disabled = false;
-            } catch (err) {
-                console.error('Gagal menyalakan kamera:', err);
-                showToast('Tidak dapat mengakses kamera. Pastikan izin kamera diizinkan.', 'error');
-            }
-        };
-
-        window.stopCameraScanner = async function () {
-            const placeholder = document.getElementById('scanner-placeholder');
-            const laser = document.getElementById('scanner-laser-overlay');
-            const pill = document.getElementById('scanner-status-pill');
-            const btnStart = document.getElementById('btn-start-camera');
-            const btnStop = document.getElementById('btn-stop-camera');
-
-            try {
-                if (html5QrCode && isScanning) {
-                    await html5QrCode.stop();
-                }
-            } catch (_) {}
-
-            isScanning = false;
-            placeholder?.classList.remove('hidden');
-            laser?.classList.add('hidden');
-            if (pill) {
-                pill.textContent = 'Kamera Nonaktif';
-                pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600';
-            }
-            if (btnStart) btnStart.disabled = false;
-            if (btnStop) btnStop.disabled = true;
-        };
+            populateTxItemSelect(updatedItem.code);
+            showToast(`Transaksi ${txMode} ${qty} ${updatedItem.unit} (${updatedItem.code}) tersimpan.`, 'success');
+        }
 
         // -------------------------------------------------------------------
         // 9. RIWAYAT TRANSAKSI & EXPORT EXCEL
         // -------------------------------------------------------------------
-        window.toggleCustomDateInput = function () {
+        function toggleCustomDateInput() {
             const rangeVal = document.getElementById('history-range-filter')?.value;
             const wrapper = document.getElementById('history-custom-date-wrapper');
             if (wrapper) {
                 wrapper.classList.toggle('hidden', rangeVal !== 'CUSTOM');
             }
-        };
+        }
 
         function getFilteredTransactions() {
-            const query = String(document.getElementById('history-search-input')?.value || '').trim().toLowerCase();
+            const search = String(document.getElementById('history-search-input')?.value || '').trim().toLowerCase();
             const typeFilter = document.getElementById('history-type-filter')?.value || 'ALL';
             const rangeFilter = document.getElementById('history-range-filter')?.value || 'ALL';
-            const customDateStr = document.getElementById('history-custom-date')?.value || '';
+            const customDate = document.getElementById('history-custom-date')?.value || '';
 
             const now = new Date();
             const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
             const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
-            return [...state.transactions]
-                .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0))
-                .filter((tx) => {
-                    if (typeFilter !== 'ALL' && tx.type !== typeFilter) return false;
+            return (state.transactions || []).filter((tx) => {
+                if (typeFilter !== 'ALL' && tx.type !== typeFilter) return false;
 
-                    const ts = Number(tx.timestamp) || 0;
-                    if (rangeFilter === 'TODAY' && ts < startOfToday) return false;
-                    if (rangeFilter === '7D' && ts < sevenDaysAgo) return false;
-                    if (rangeFilter === 'CUSTOM' && customDateStr) {
-                        const d = new Date(ts);
-                        const isoDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-                        if (isoDate !== customDateStr) return false;
-                    }
+                const ts = Number(tx.timestamp) || 0;
+                if (rangeFilter === 'TODAY' && ts < startOfToday) return false;
+                if (rangeFilter === '7D' && ts < sevenDaysAgo) return false;
+                if (rangeFilter === 'CUSTOM' && customDate) {
+                    const d = new Date(ts);
+                    const y = d.getFullYear();
+                    const m = String(d.getMonth() + 1).padStart(2, '0');
+                    const day = String(d.getDate()).padStart(2, '0');
+                    if (`${y}-${m}-${day}` !== customDate) return false;
+                }
 
-                    if (!query) return true;
-                    return (
-                        String(tx.itemCode || '').toLowerCase().includes(query) ||
-                        String(tx.itemName || '').toLowerCase().includes(query) ||
-                        String(tx.shift || '').toLowerCase().includes(query) ||
-                        String(tx.userName || '').toLowerCase().includes(query) ||
-                        String(tx.note || '').toLowerCase().includes(query)
-                    );
-                });
+                if (!search) return true;
+                return (
+                    String(tx.itemCode || '').toLowerCase().includes(search) ||
+                    String(tx.itemName || '').toLowerCase().includes(search) ||
+                    String(tx.userName || '').toLowerCase().includes(search) ||
+                    String(tx.note || '').toLowerCase().includes(search) ||
+                    String(tx.shift || '').toLowerCase().includes(search)
+                );
+            });
         }
 
-        window.renderHistoryList = function () {
+        function renderHistoryList() {
             const container = document.getElementById('history-list-container');
             if (!container) return;
 
-            const rows = getFilteredTransactions();
-            if (rows.length === 0) {
+            const list = getFilteredTransactions();
+            if (list.length === 0) {
                 container.innerHTML = `
-                    <div class="bg-white rounded-2xl p-10 text-center border border-slate-200/80">
+                    <div class="bg-white rounded-2xl p-8 border border-slate-200 text-center">
                         <p class="text-sm font-bold text-slate-700">Belum ada riwayat transaksi yang sesuai</p>
-                        <p class="text-xs text-slate-400 mt-1">Transaksi IN/OUT baru akan tampil otomatis di sini.</p>
                     </div>
                 `;
                 return;
             }
 
-            container.innerHTML = rows.map((tx) => {
+            container.innerHTML = list.map((tx) => {
                 const isIn = tx.type === 'IN';
-                const dateObj = new Date(Number(tx.timestamp) || Date.now());
-                const formattedDate = dateObj.toLocaleString('id-ID', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit'
-                });
+                const badgeClass = isIn
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-100 text-rose-800 border-rose-200';
+                const sign = isIn ? '+' : '-';
+                const timeStr = new Date(Number(tx.timestamp) || Date.now()).toLocaleString('id-ID');
 
                 return `
                     <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div class="space-y-1 min-w-0">
+                        <div class="space-y-1">
                             <div class="flex flex-wrap items-center gap-2">
-                                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${isIn ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
-                                    ${isIn ? 'MASUK (IN)' : 'KELUAR (OUT)'}
-                                </span>
-                                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
-                                    ${escapeHtml(tx.shift || 'Shift -')}
-                                </span>
+                                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${badgeClass}">${tx.type}</span>
                                 <span class="text-xs font-extrabold text-blue-700">${escapeHtml(tx.itemCode)}</span>
-                                <span class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(tx.itemName)}</span>
+                                <span class="text-sm font-extrabold text-slate-900">${escapeHtml(tx.itemName)}</span>
+                                ${tx.shift ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold">${escapeHtml(tx.shift)}</span>` : ''}
                             </div>
                             <p class="text-xs text-slate-500">
-                                Catatan: <span class="font-medium text-slate-700">${escapeHtml(tx.note || '-')}</span> • Oleh: <span class="font-semibold text-slate-700">${escapeHtml(tx.userName || '-')}</span>
+                                Oleh <span class="font-bold text-slate-700">${escapeHtml(tx.userName || '-')}</span> • ${escapeHtml(timeStr)}
                             </p>
-                            <p class="text-[11px] text-slate-400">${escapeHtml(formattedDate)}</p>
+                            <p class="text-xs text-slate-600">Catatan: <span class="italic">${escapeHtml(tx.note || '-')}</span></p>
                         </div>
 
-                        <div class="flex sm:flex-col items-center sm:items-end justify-between border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-100 shrink-0">
-                            <span class="text-base sm:text-lg font-extrabold ${isIn ? 'text-emerald-600' : 'text-rose-600'}">
-                                ${isIn ? '+' : '-'}${Number(tx.qty) || 0} ${escapeHtml(tx.unit)}
-                            </span>
-                            <span class="text-xs font-semibold text-slate-500">
-                                Stok: ${Number(tx.stockBefore) || 0} → <strong class="text-slate-800">${Number(tx.stockAfter) || 0}</strong>
-                            </span>
+                        <div class="text-left sm:text-right shrink-0">
+                            <p class="text-lg font-extrabold ${isIn ? 'text-emerald-600' : 'text-rose-600'}">${sign}${Number(tx.qty) || 0} ${escapeHtml(tx.unit || '')}</p>
+                            <p class="text-xs text-slate-500">Stok: ${Number(tx.stockBefore) || 0} → <span class="font-bold text-slate-800">${Number(tx.stockAfter) || 0}</span></p>
                         </div>
                     </div>
                 `;
             }).join('');
-        };
+        }
 
-        window.exportHistoryToExcel = function () {
+        function exportHistoryToExcel() {
             if (!window.XLSX) {
-                showToast('Pustaka Excel (XLSX) belum siap.', 'error');
+                showToast('Library Excel (XLSX) belum dimuat.', 'error');
                 return;
             }
-            const rows = getFilteredTransactions();
-            if (rows.length === 0) {
-                showToast('Tidak ada data riwayat untuk di-export.', 'warning');
-                return;
-            }
-
-            const exportData = rows.map((tx, idx) => ({
-                No: idx + 1,
+            const rows = getFilteredTransactions().map((tx) => ({
                 Waktu: new Date(Number(tx.timestamp) || Date.now()).toLocaleString('id-ID'),
-                Shift: tx.shift || '-',
                 Jenis: tx.type,
+                Shift: tx.shift || '-',
                 Kode: tx.itemCode,
                 NamaBarang: tx.itemName,
-                Jumlah: Number(tx.qty) || 0,
-                Satuan: tx.unit,
+                Qty: Number(tx.qty) || 0,
+                Satuan: tx.unit || '',
                 StokSebelum: Number(tx.stockBefore) || 0,
                 StokSesudah: Number(tx.stockAfter) || 0,
-                Keterangan: tx.note || '',
+                Catatan: tx.note || '',
                 Petugas: tx.userName || ''
             }));
 
-            const ws = window.XLSX.utils.json_to_sheet(exportData);
+            if (rows.length === 0) {
+                showToast('Tidak ada data riwayat untuk diexport.', 'warning');
+                return;
+            }
+
+            const ws = window.XLSX.utils.json_to_sheet(rows);
             const wb = window.XLSX.utils.book_new();
-            window.XLSX.utils.book_append_sheet(wb, ws, 'Riwayat_Stok_GdD');
-            const stamp = new Date().toISOString().slice(0, 10);
-            window.XLSX.writeFile(wb, `Riwayat_Stok_GdD_${stamp}.xlsx`);
-            showToast(`Berhasil meng-export ${exportData.length} baris riwayat ke Excel.`, 'success');
-        };
+            window.XLSX.utils.book_append_sheet(wb, ws, 'Riwayat_Stok');
+            window.XLSX.writeFile(wb, `Riwayat_Stock_GdD_${new Date().toISOString().slice(0, 10)}.xlsx`);
+            showToast('File Excel riwayat berhasil diunduh.', 'success');
+        }
 
         // -------------------------------------------------------------------
-        // 10. IMPORT EXCEL & TEMPLATE
+        // 10. IMPORT EXCEL BARANG
         // -------------------------------------------------------------------
-        window.openImportModal = function () {
+        function openImportModal() {
             if (!isKeyAdmin()) {
-                showToast('Hanya KEY ADMIN yang dapat meng-import data Excel.', 'error');
+                showToast('Hanya KEY ADMIN yang dapat mengimport data Excel.', 'warning');
                 return;
             }
             const fileInput = document.getElementById('excel-file-input');
             if (fileInput) fileInput.value = '';
             document.getElementById('import-modal')?.classList.remove('hidden');
             refreshIcons();
-        };
+        }
 
-        window.closeImportModal = function () {
+        function closeImportModal() {
             document.getElementById('import-modal')?.classList.add('hidden');
-        };
+        }
 
-        window.downloadExcelTemplate = function () {
+        function downloadExcelTemplate() {
             if (!window.XLSX) {
-                showToast('Pustaka Excel (XLSX) belum siap.', 'error');
+                showToast('Library Excel belum siap.', 'error');
                 return;
             }
-            const sampleRows = DEFAULT_ITEMS.map((it) => ({
-                Kode: it.code,
-                Nama: it.name,
-                Satuan: it.unit,
-                Stok: it.stock,
-                MinStok: it.minStock
+            const templateRows = DEFAULT_ITEMS.map((i) => ({
+                Kode: i.code,
+                Nama: i.name,
+                Satuan: i.unit,
+                Stok: i.stock,
+                MinStok: i.minStock
             }));
-            const ws = window.XLSX.utils.json_to_sheet(sampleRows);
+            const ws = window.XLSX.utils.json_to_sheet(templateRows);
             const wb = window.XLSX.utils.book_new();
             window.XLSX.utils.book_append_sheet(wb, ws, 'Template_Stok');
-            window.XLSX.writeFile(wb, 'Template_Import_Stock_GdD.xlsx');
-            showToast('Template Excel berhasil diunduh.', 'success');
-        };
+            window.XLSX.writeFile(wb, 'Template_Stok_GdD.xlsx');
+        }
 
-        window.processExcelImport = async function () {
-            if (!isKeyAdmin()) {
-                showToast('Hanya KEY ADMIN yang dapat melakukan import Excel.', 'error');
-                return;
-            }
-            if (!window.XLSX) {
-                showToast('Pustaka Excel (XLSX) belum dimuat.', 'error');
-                return;
-            }
-
+        async function processExcelImport() {
+            if (!isKeyAdmin() || !window.XLSX) return;
             const fileInput = document.getElementById('excel-file-input');
             const file = fileInput?.files?.[0];
             if (!file) {
-                showToast('Silakan pilih file Excel terlebih dahulu.', 'warning');
+                showToast('Pilih file Excel (.xlsx / .xls / .csv) terlebih dahulu.', 'warning');
                 return;
             }
 
-            try {
-                const buffer = await file.arrayBuffer();
-                const workbook = window.XLSX.read(buffer, { type: 'array' });
-                const firstSheetName = workbook.SheetNames[0];
-                const sheet = workbook.Sheets[firstSheetName];
-                const rawRows = window.XLSX.utils.sheet_to_json(sheet, { defval: '' });
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const wb = window.XLSX.read(data, { type: 'array' });
+                    const firstSheetName = wb.SheetNames[0];
+                    const ws = wb.Sheets[firstSheetName];
+                    const jsonRows = window.XLSX.utils.sheet_to_json(ws, { defval: '' });
 
-                if (!Array.isArray(rawRows) || rawRows.length === 0) {
-                    showToast('File Excel kosong atau tidak memiliki baris data.', 'warning');
-                    return;
-                }
-
-                const importedItems = [];
-                rawRows.forEach((row, index) => {
-                    const normalizedRow = {};
-                    Object.keys(row).forEach((k) => {
-                        normalizedRow[String(k).trim().toLowerCase()] = row[k];
-                    });
-
-                    const rawCode = String(normalizedRow.kode || normalizedRow.code || normalizedRow.id || '').trim().toUpperCase();
-                    const code = rawCode || `GDD-IMP-${String(index + 1).padStart(3, '0')}`;
-                    const name = String(normalizedRow.nama || normalizedRow.name || normalizedRow['nama barang'] || '').trim();
-                    const unit = String(normalizedRow.satuan || normalizedRow.unit || 'pcs').trim() || 'pcs';
-                    const stock = Math.max(0, parseInt(normalizedRow.stok ?? normalizedRow.stock ?? normalizedRow.qty ?? 0, 10) || 0);
-                    const minStock = Math.max(
-                        0,
-                        parseInt(normalizedRow.minstok ?? normalizedRow.min_stock ?? normalizedRow['min stok'] ?? 5, 10) || 0
-                    );
-
-                    if (!name) return;
-
-                    const itemObj = {
-                        id: code,
-                        code,
-                        name,
-                        unit,
-                        stock,
-                        minStock
-                    };
-
-                    const idx = state.items.findIndex(
-                        (it) => it.id === code || String(it.code || '').toUpperCase() === code
-                    );
-                    if (idx >= 0) {
-                        state.items[idx] = { ...state.items[idx], ...itemObj };
-                    } else {
-                        state.items.push(itemObj);
+                    if (!Array.isArray(jsonRows) || jsonRows.length === 0) {
+                        showToast('File Excel kosong atau tidak memiliki baris data.', 'warning');
+                        return;
                     }
-                    importedItems.push(itemObj);
-                });
 
-                if (importedItems.length === 0) {
-                    showToast('Tidak ada baris valid dengan kolom Nama barang.', 'warning');
-                    return;
+                    let count = 0;
+                    for (const row of jsonRows) {
+                        const code = String(row.Kode || row.kode || row.Code || '').trim().toUpperCase();
+                        const name = String(row.Nama || row.nama || row.Name || '').trim();
+                        const unit = String(row.Satuan || row.satuan || row.Unit || 'pcs').trim() || 'pcs';
+                        const stock = Math.max(0, parseInt(row.Stok ?? row.stok ?? row.Stock ?? 0, 10) || 0);
+                        const minStock = Math.max(0, parseInt(row.MinStok ?? row.minstok ?? row.MinStock ?? 5, 10) || 0);
+
+                        if (!code || !name) continue;
+
+                        const existingIdx = state.items.findIndex((i) => String(i.code).toUpperCase() === code);
+                        const itemObj = {
+                            id: code,
+                            code,
+                            name,
+                            unit,
+                            stock,
+                            minStock
+                        };
+
+                        if (existingIdx !== -1) {
+                            state.items[existingIdx] = itemObj;
+                        } else {
+                            state.items.push(itemObj);
+                        }
+                        await syncItemToCloud(itemObj);
+                        count++;
+                    }
+
+                    closeImportModal();
+                    renderStockList();
+                    showToast(`${count} data barang berhasil diimport dan disinkronkan.`, 'success');
+                } catch (err) {
+                    console.warn('Excel import error:', err);
+                    showToast('Gagal membaca file Excel. Pastikan format sesuai template.', 'error');
                 }
-
-                saveState();
-                renderAll();
-                closeImportModal();
-                await saveBatchItemsToCloud(importedItems);
-                showToast(`Berhasil meng-import ${importedItems.length} data barang dari Excel!`, 'success');
-            } catch (err) {
-                console.error('Error import Excel:', err);
-                showToast('Gagal membaca file Excel. Pastikan format file valid.', 'error');
-            }
-        };
+            };
+            reader.readAsArrayBuffer(file);
+        }
 
         // -------------------------------------------------------------------
         // 11. MANAJEMEN AKUN ADMIN
         // -------------------------------------------------------------------
-        window.renderAccountList = function () {
+        function renderAccountList() {
             const container = document.getElementById('account-list-container');
             if (!container) return;
 
             const keyAdmin = isKeyAdmin();
-            container.innerHTML = state.accounts.map((acc) => {
+            container.innerHTML = (state.accounts || []).map((acc) => {
                 const isAccKeyAdmin = acc.role === 'KEY_ADMIN';
-                const canDelete = keyAdmin && acc.id !== 'acc-keyadmin' && acc.email !== currentUser?.email;
+                const badgeStyle = isAccKeyAdmin
+                    ? 'bg-amber-100 text-amber-800 border-amber-200'
+                    : 'bg-blue-100 text-blue-800 border-blue-200';
+
+                const actions = keyAdmin ? `
+                    <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                        <button type="button" onclick="openEditAccountModal('${acc.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 transition">Edit</button>
+                        ${acc.id !== currentUser?.id ? `<button type="button" onclick="confirmDeleteAccount('${acc.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white transition">Hapus</button>` : ''}
+                    </div>
+                ` : '';
 
                 return `
                     <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-4">
-                        <div>
-                            <div class="flex items-center justify-between gap-2 mb-2">
-                                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${isAccKeyAdmin ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700'}">
-                                    ${escapeHtml(acc.role)}
-                                </span>
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(acc.name)}</h3>
+                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${badgeStyle}">${escapeHtml(acc.role)}</span>
                             </div>
-                            <h3 class="text-base font-extrabold text-slate-900">${escapeHtml(acc.name)}</h3>
-                            <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(acc.email)}</p>
+                            <p class="text-xs text-slate-500 truncate">${escapeHtml(acc.email)}</p>
                         </div>
-
-                        ${
-                            keyAdmin
-                                ? `
-                                    <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                                        <button type="button" onclick="openEditAccountModal('${escapeHtml(acc.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 transition">Edit</button>
-                                        ${
-                                            canDelete
-                                                ? `<button type="button" onclick="deleteAccountById('${escapeHtml(acc.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-100 hover:bg-rose-200 text-rose-700 transition">Hapus</button>`
-                                                : ''
-                                        }
-                                    </div>
-                                `
-                                : ''
-                        }
+                        ${actions}
                     </div>
                 `;
             }).join('');
-        };
+        }
 
-        window.openAccountModal = function () {
+        function openAccountModal() {
             if (!isKeyAdmin()) {
-                showToast('Hanya KEY ADMIN yang dapat menambah akun.', 'error');
+                showToast('Hanya KEY ADMIN yang dapat menambah akun.', 'warning');
                 return;
             }
             document.getElementById('account-form')?.reset();
-            resetAllPasswordFields();
             document.getElementById('account-modal')?.classList.remove('hidden');
             refreshIcons();
-        };
+        }
 
-        window.closeAccountModal = function () {
+        function closeAccountModal() {
             document.getElementById('account-modal')?.classList.add('hidden');
-        };
+        }
 
-        window.handleAddAccount = async function (event) {
+        async function handleAddAccount(event) {
             event.preventDefault();
-            if (!isKeyAdmin()) {
-                showToast('Akses ditolak.', 'error');
-                return;
-            }
+            if (!isKeyAdmin()) return;
 
             const name = String(document.getElementById('acc-name')?.value || '').trim();
             const email = String(document.getElementById('acc-email')?.value || '').trim().toLowerCase();
@@ -2489,18 +2375,17 @@
             const role = document.getElementById('acc-role')?.value === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN';
 
             if (!name || !email || password.length < 6) {
-                showToast('Lengkapi nama, email, dan password minimal 6 karakter.', 'warning');
+                showToast('Lengkapi semua field dengan password minimal 6 karakter.', 'warning');
                 return;
             }
 
-            const exists = state.accounts.some((a) => String(a.email || '').toLowerCase() === email);
-            if (exists) {
-                showToast('Email akun sudah terdaftar.', 'warning');
+            if (state.accounts.some((a) => String(a.email).toLowerCase() === email)) {
+                showToast('Email akun tersebut sudah terdaftar.', 'error');
                 return;
             }
 
             const newAcc = {
-                id: `acc-${Date.now()}`,
+                id: 'acc-' + Date.now(),
                 name,
                 email,
                 password,
@@ -2508,18 +2393,15 @@
             };
 
             state.accounts.push(newAcc);
-            saveState();
-            renderAccountList();
-            closeAccountModal();
-            await saveAccountToCloud(newAcc);
-            showToast(`Akun ${name} (${role}) berhasil ditambahkan.`, 'success');
-        };
+            await syncAccountToCloud(newAcc);
 
-        window.openEditAccountModal = function (accId) {
-            if (!isKeyAdmin()) {
-                showToast('Hanya KEY ADMIN yang dapat mengedit akun.', 'error');
-                return;
-            }
+            closeAccountModal();
+            renderAccountList();
+            showToast(`Akun ${email} berhasil ditambahkan.`, 'success');
+        }
+
+        function openEditAccountModal(accId) {
+            if (!isKeyAdmin()) return;
             const acc = state.accounts.find((a) => a.id === accId);
             if (!acc) return;
 
@@ -2529,21 +2411,17 @@
             document.getElementById('edit-acc-password').value = acc.password;
             document.getElementById('edit-acc-role').value = acc.role;
 
-            resetAllPasswordFields();
             document.getElementById('edit-account-modal')?.classList.remove('hidden');
             refreshIcons();
-        };
+        }
 
-        window.closeEditAccountModal = function () {
+        function closeEditAccountModal() {
             document.getElementById('edit-account-modal')?.classList.add('hidden');
-        };
+        }
 
-        window.handleSaveEditedAccount = async function (event) {
+        async function handleSaveEditedAccount(event) {
             event.preventDefault();
-            if (!isKeyAdmin()) {
-                showToast('Akses ditolak.', 'error');
-                return;
-            }
+            if (!isKeyAdmin()) return;
 
             const accId = document.getElementById('edit-acc-id')?.value;
             const name = String(document.getElementById('edit-acc-name')?.value || '').trim();
@@ -2551,643 +2429,245 @@
             const password = String(document.getElementById('edit-acc-password')?.value || '');
             const role = document.getElementById('edit-acc-role')?.value === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN';
 
-            const acc = state.accounts.find((a) => a.id === accId);
-            if (!acc) return;
+            const idx = state.accounts.findIndex((a) => a.id === accId);
+            if (idx === -1) return;
 
-            acc.name = name;
-            acc.email = email;
-            acc.password = password;
-            acc.role = role;
+            const updatedAcc = { ...state.accounts[idx], name, email, password, role };
+            state.accounts[idx] = updatedAcc;
+            await syncAccountToCloud(updatedAcc);
 
-            if (currentUser && currentUser.id === acc.id) {
-                currentUser = { ...acc };
+            if (currentUser && currentUser.id === updatedAcc.id) {
+                currentUser = {
+                    id: updatedAcc.id,
+                    name: updatedAcc.name,
+                    email: updatedAcc.email,
+                    role: updatedAcc.role
+                };
+                safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
                 document.getElementById('active-user-subtitle').textContent = `${currentUser.name} (${currentUser.email})`;
                 applyRolePermissions();
             }
 
-            saveState();
-            renderAccountList();
             closeEditAccountModal();
-            await saveAccountToCloud(acc);
-            showToast(`Perubahan akun ${name} berhasil disimpan.`, 'success');
-        };
+            renderAccountList();
+            showToast('Perubahan akun disimpan.', 'success');
+        }
 
-        window.deleteAccountById = function (accId) {
+        function confirmDeleteAccount(accId) {
             if (!isKeyAdmin()) return;
             const acc = state.accounts.find((a) => a.id === accId);
             if (!acc) return;
 
-            openYesNoConfirmModal({
-                title: 'Hapus Akun',
-                message: `Hapus akun ${acc.name} (${acc.email})?`,
-                onConfirm: async () => {
+            openYesNoConfirmModal(
+                'Hapus Akun',
+                `Yakin ingin menghapus akun "${acc.name} (${acc.email})"?`,
+                async () => {
                     state.accounts = state.accounts.filter((a) => a.id !== accId);
-                    saveState();
-                    renderAccountList();
                     await deleteAccountFromCloud(accId);
-                    showToast(`Akun ${acc.email} berhasil dihapus.`, 'success');
+                    renderAccountList();
+                    showToast('Akun dihapus.', 'success');
                 }
-            });
-        };
+            );
+        }
 
-        function renderAll() {
-            renderStockList();
-            renderTxItemOptions();
-            updateSelectedItemPreview();
-            renderHistoryList();
-            renderAccountList();
+        // -------------------------------------------------------------------
+        // 12. MODAL KONFIRMASI YES / NO & PENGATURAN CLOUD
+        // -------------------------------------------------------------------
+        function openYesNoConfirmModal(title, message, onYes) {
+            pendingConfirmAction = onYes;
+            pendingDeleteAction = onYes;
+            const titleEl = document.getElementById('confirm-delete-title');
+            const msgEl = document.getElementById('confirm-delete-message');
+            if (titleEl) titleEl.textContent = title;
+            if (msgEl) msgEl.textContent = message;
+            document.getElementById('confirm-delete-modal')?.classList.remove('hidden');
             refreshIcons();
         }
 
-        // -------------------------------------------------------------------
-        // 12. SINKRONISASI CLOUD REAL-TIME (FIRESTORE)
-        // -------------------------------------------------------------------
-        function parseFirebaseConfig() {
-            try {
-                const savedRaw = safeReadStorage(CLOUD_CONFIG_STORAGE_KEY);
-                if (savedRaw) {
-                    const parsed = JSON.parse(savedRaw);
-                    if (parsed && parsed.firebaseConfig && typeof parsed.firebaseConfig === 'object' && parsed.firebaseConfig.apiKey) {
-                        return parsed.firebaseConfig;
-                    }
-                }
-                if (typeof window.__GDD_CLOUD_CONFIG__ === 'object' && window.__GDD_CLOUD_CONFIG__?.firebaseConfig) {
-                    return window.__GDD_CLOUD_CONFIG__.firebaseConfig;
-                }
-                if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-                    return typeof __firebase_config === 'string'
-                        ? JSON.parse(__firebase_config)
-                        : __firebase_config;
-                }
-            } catch (_) {}
-            return null;
+        function closeYesNoConfirmModal() {
+            pendingConfirmAction = null;
+            pendingDeleteAction = null;
+            document.getElementById('confirm-delete-modal')?.classList.add('hidden');
         }
 
-        window.openCloudSettingsModal = function () {
+        async function executeYesNoConfirm() {
+            const action = pendingConfirmAction || pendingDeleteAction;
+            closeYesNoConfirmModal();
+            if (typeof action === 'function') {
+                await action();
+            }
+        }
+
+        function openCloudSettingsModal() {
             const roomInput = document.getElementById('cloud-room-input');
             const jsonInput = document.getElementById('cloud-firebase-json');
-            if (roomInput) {
-                roomInput.value = getSyncRoomKey();
-            }
+
+            if (roomInput) roomInput.value = getActiveRoomId();
+
+            const raw = safeReadStorage(CLOUD_CONFIG_STORAGE_KEY);
             if (jsonInput) {
-                const cfg = parseFirebaseConfig();
-                jsonInput.value = cfg ? JSON.stringify(cfg, null, 2) : '';
+                if (raw) {
+                    try {
+                        const parsed = JSON.parse(raw);
+                        const cfgObj = parsed?.firebaseConfig || parsed || {};
+                        jsonInput.value = JSON.stringify(cfgObj, null, 2);
+                    } catch (_) {
+                        jsonInput.value = raw;
+                    }
+                } else {
+                    jsonInput.value = JSON.stringify(DEFAULT_FIREBASE_CONFIG, null, 2);
+                }
             }
+
             document.getElementById('cloud-settings-modal')?.classList.remove('hidden');
             refreshIcons();
-        };
+        }
 
-        window.closeCloudSettingsModal = function () {
+        function closeCloudSettingsModal() {
             document.getElementById('cloud-settings-modal')?.classList.add('hidden');
-        };
+        }
 
-        window.handleSaveCloudSettings = async function (event) {
+        async function handleSaveCloudSettings(event) {
             event.preventDefault();
-            const roomKeyRaw = String(document.getElementById('cloud-room-input')?.value || '').trim();
-            const jsonRaw = String(document.getElementById('cloud-firebase-json')?.value || '').trim();
-            const cleanRoomKey = (roomKeyRaw || 'gdd_stock_gedung_d_room_v1').replace(/[^a-zA-Z0-9_-]/g, '_');
+            const roomId = String(document.getElementById('cloud-room-input')?.value || '').trim() || 'gdd_stock_gedung_d_room_v1';
+            const rawJson = String(document.getElementById('cloud-firebase-json')?.value || '').trim();
 
-            let parsedConfig = null;
-            if (jsonRaw) {
+            let parsedCfg = { ...DEFAULT_FIREBASE_CONFIG };
+            if (rawJson) {
                 try {
-                    const candidate = JSON.parse(jsonRaw);
-                    if (!candidate || typeof candidate !== 'object' || !candidate.apiKey) {
-                        showToast('JSON Firebase harus berisi minimal properti "apiKey".', 'warning');
-                        return;
+                    const obj = JSON.parse(rawJson);
+                    if (obj && typeof obj === 'object') {
+                        parsedCfg = { ...DEFAULT_FIREBASE_CONFIG, ...obj };
                     }
-                    parsedConfig = candidate;
                 } catch (_) {
-                    showToast('Format JSON Firebase tidak valid.', 'error');
+                    showToast('Format JSON Firebase Config tidak valid.', 'error');
                     return;
                 }
             }
 
-            safeWriteStorage(
-                CLOUD_CONFIG_STORAGE_KEY,
-                JSON.stringify({
-                    roomKey: cleanRoomKey,
-                    firebaseConfig: parsedConfig
-                })
-            );
+            safeWriteStorage(CLOUD_CONFIG_STORAGE_KEY, JSON.stringify({
+                roomId,
+                firebaseConfig: parsedCfg
+            }));
 
-            // Reset koneksi Firestore sebelumnya agar inisialisasi baru berjalan bersih
+            cloudPermissionDenied = false;
+            cloudListenersAttached = false;
             cloudUnsubscribers.forEach((fn) => {
                 try { fn(); } catch (_) {}
             });
             cloudUnsubscribers = [];
-            cloudListenersAttached = false;
-            cloudPermissionDenied = false;
-            cloudRealtimeActive = false;
-            cloudReadyPromise = null;
-            firebaseApp = null;
-            auth = null;
-            db = null;
-            lastAppliedSyncTs = 0;
 
+            await initCloudConnection(parsedCfg);
             closeCloudSettingsModal();
-            updateSyncBadge('Menghubungkan...', false);
+            showToast(`Pengaturan Cloud tersimpan (Room: ${roomId}).`, 'success');
+        }
 
-            const ready = await ensureCloudReady();
-            if (ready) {
-                await fetchCloudStateNow();
-                showToast(`Terhubung ke cloud room "${cleanRoomKey}".`, 'success');
-            } else {
-                await pullSnapshotFromRelay();
-                showToast(`Room "${cleanRoomKey}" disimpan. Sinkronisasi multi-tab/relay aktif.`, 'info');
-            }
-        };
-
-        window.clearSavedCloudConfig = async function () {
+        function clearSavedCloudConfig() {
             safeRemoveStorage(CLOUD_CONFIG_STORAGE_KEY);
-            cloudUnsubscribers.forEach((fn) => {
-                try { fn(); } catch (_) {}
-            });
-            cloudUnsubscribers = [];
-            cloudListenersAttached = false;
             cloudPermissionDenied = false;
-            cloudRealtimeActive = false;
-            cloudReadyPromise = null;
-            firebaseApp = null;
-            auth = null;
-            db = null;
-
-            closeCloudSettingsModal();
-            updateSyncBadge('Lokal & Multi-Tab', false);
-            await pullSnapshotFromRelay();
-            showToast('Pengaturan cloud direset ke default.', 'info');
-        };
-
-        async function ensureCloudReady() {
-            if (cloudReadyPromise) return cloudReadyPromise;
-
-            cloudReadyPromise = (async () => {
-                try {
-                    const customRaw = safeReadStorage(CLOUD_CONFIG_STORAGE_KEY);
-                    let customRoom = '';
-                    let customConfig = null;
-                    if (customRaw) {
-                        const parsed = JSON.parse(customRaw);
-                        if (parsed && typeof parsed === 'object') {
-                            if (typeof parsed.roomKey === 'string' && parsed.roomKey.trim()) {
-                                customRoom = parsed.roomKey.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-                            }
-                            if (parsed.firebaseConfig && typeof parsed.firebaseConfig === 'object' && parsed.firebaseConfig.apiKey) {
-                                customConfig = parsed.firebaseConfig;
-                            }
-                        }
-                    }
-
-                    if (customRoom) {
-                        appId = customRoom;
-                    } else if (typeof __app_id !== 'undefined' && __app_id) {
-                        appId = String(__app_id);
-                    } else if (typeof window.__GDD_CLOUD_CONFIG__ === 'object' && window.__GDD_CLOUD_CONFIG__?.roomKey) {
-                        appId = String(window.__GDD_CLOUD_CONFIG__.roomKey).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-                    } else {
-                        appId = getSyncRoomKey();
-                    }
-
-                    const firebaseConfig = customConfig || parseFirebaseConfig();
-                    if (!firebaseConfig || !firebaseConfig.apiKey || !firebaseConfig.projectId) {
-                        startRealtimeRelayLoop();
-                        updateSyncBadge('Lokal & Multi-Tab', false);
-                        return false;
-                    }
-
-                    if (!firebaseApp) {
-                        firebaseApp = initializeApp(firebaseConfig);
-                    }
-                    if (!auth) {
-                        auth = getAuth(firebaseApp);
-                    }
-                    if (!db) {
-                        db = getFirestore(firebaseApp);
-                    }
-
-                    const signedInUser = await new Promise((resolve) => {
-                        let settled = false;
-                        const finish = (u) => {
-                            if (settled) return;
-                            settled = true;
-                            resolve(u || null);
-                        };
-                        const unsub = onAuthStateChanged(auth, async (user) => {
-                            if (user) {
-                                try { unsub(); } catch (_) {}
-                                finish(user);
-                            } else {
-                                try {
-                                    const cred = await signInAnonymously(auth);
-                                    try { unsub(); } catch (_) {}
-                                    finish(cred?.user || null);
-                                } catch (_) {
-                                    try { unsub(); } catch (_) {}
-                                    finish(null);
-                                }
-                            }
-                        });
-                        setTimeout(() => {
-                            try { unsub(); } catch (_) {}
-                            finish(auth.currentUser || null);
-                        }, 5000);
-                    });
-
-                    if (!signedInUser) {
-                        startRealtimeRelayLoop();
-                        updateSyncBadge('Lokal & Multi-Tab', false);
-                        return false;
-                    }
-
-                    cloudRealtimeActive = true;
-                    attachRealtimeCloudListeners();
-                    startRealtimeRelayLoop();
-                    updateSyncBadge('Realtime Sync', true);
-                    return true;
-                } catch (err) {
-                    console.warn('Cloud init fallback:', err);
-                    startRealtimeRelayLoop();
-                    updateSyncBadge('Lokal & Multi-Tab', false);
-                    return false;
-                }
-            })();
-
-            return cloudReadyPromise;
+            cloudListenersAttached = false;
+            openCloudSettingsModal();
+            showToast('Konfigurasi Cloud direset ke default.', 'info');
         }
 
-        function handleFirestoreError(err, source = 'firestore') {
-            const msg = String(err?.message || '').toLowerCase();
-            const code = String(err?.code || '').toLowerCase();
-            if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
-                cloudPermissionDenied = true;
-                cloudRealtimeActive = false;
-                cloudUnsubscribers.forEach((fn) => {
-                    try { fn(); } catch (_) {}
-                });
-                cloudUnsubscribers = [];
-                cloudListenersAttached = false;
-                updateSyncBadge('Lokal & Multi-Tab', false);
-                return;
-            }
-            console.warn(`Firestore ${source} notice:`, err);
-        }
-
-        function attachRealtimeCloudListeners() {
-            if (!db || cloudListenersAttached || cloudPermissionDenied) return;
-            cloudListenersAttached = true;
-
-            cloudUnsubscribers.forEach((fn) => {
-                try { fn(); } catch (_) {}
-            });
-            cloudUnsubscribers = [];
-
-            const itemsCol = collection(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.items);
-            const txCol = collection(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.transactions);
-            const accCol = collection(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.accounts);
-
-            const unsubItems = onSnapshot(
-                itemsCol,
-                { includeMetadataChanges: true },
-                (snap) => {
-                    if (snap.metadata.hasPendingWrites) return;
-                    const cloudItems = [];
-                    snap.forEach((docSnap) => {
-                        const data = docSnap.data();
-                        if (data && (data.code || data.name)) {
-                            const id = String(data.id || data.code || docSnap.id);
-                            importedOrSyncedItemPush(cloudItems, { ...data, id });
-                        }
-                    });
-                    if (cloudItems.length > 0) {
-                        isSyncingFromCloud = true;
-                        state.items = mergeItemsList([], cloudItems);
-                        saveState();
-                        renderStockList();
-                        renderTxItemOptions();
-                        updateSelectedItemPreview();
-                        isSyncingFromCloud = false;
-                    }
-                },
-                (err) => handleFirestoreError(err, 'items-listener')
-            );
-
-            const unsubTx = onSnapshot(
-                txCol,
-                { includeMetadataChanges: true },
-                (snap) => {
-                    if (snap.metadata.hasPendingWrites) return;
-                    const cloudTx = [];
-                    snap.forEach((docSnap) => {
-                        const data = docSnap.data();
-                        if (data && (data.itemCode || data.itemName)) {
-                            cloudTx.push({
-                                ...data,
-                                id: String(data.id || docSnap.id),
-                                timestamp: Number(data.timestamp) || Date.now()
-                            });
-                        }
-                    });
-                    if (cloudTx.length > 0) {
-                        isSyncingFromCloud = true;
-                        state.transactions = mergeTransactionsList([], cloudTx);
-                        saveState();
-                        renderHistoryList();
-                        isSyncingFromCloud = false;
-                    }
-                },
-                (err) => handleFirestoreError(err, 'transactions-listener')
-            );
-
-            const unsubAcc = onSnapshot(
-                accCol,
-                { includeMetadataChanges: true },
-                (snap) => {
-                    if (snap.metadata.hasPendingWrites) return;
-                    const cloudAcc = [];
-                    snap.forEach((docSnap) => {
-                        const data = docSnap.data();
-                        if (data && data.email) {
-                            cloudAcc.push({
-                                ...data,
-                                id: String(data.id || docSnap.id)
-                            });
-                        }
-                    });
-                    if (cloudAcc.length > 0) {
-                        isSyncingFromCloud = true;
-                        state.accounts = cloudAcc;
-                        saveState();
-                        renderAccountList();
-                        isSyncingFromCloud = false;
-                    }
-                },
-                (err) => handleFirestoreError(err, 'accounts-listener')
-            );
-
-            cloudUnsubscribers.push(unsubItems, unsubTx, unsubAcc);
-        }
-
-        function importedOrSyncedItemPush(arr, item) {
-            const idx = arr.findIndex((it) => it.id === item.id || String(it.code || '').toUpperCase() === String(item.code || '').toUpperCase());
-            if (idx >= 0) {
-                arr[idx] = { ...arr[idx], ...item };
-                return arr[idx];
-            }
-            arr.push(item);
-            return item;
-        }
-
-        window.fetchCloudStateNow = async function fetchCloudStateNow() {
-            const ready = await ensureCloudReady();
-            if (!ready || !db || cloudPermissionDenied) {
-                const pulled = await pullSnapshotFromRelay();
-                if (!pulled) {
-                    const freshLocal = loadState();
-                    state.items = freshLocal.items;
-                    state.transactions = freshLocal.transactions;
-                    state.accounts = freshLocal.accounts;
-                    renderAll();
-                }
-                return pulled;
-            }
-
-            try {
-                const [itemsSnap, txSnap, accSnap] = await Promise.all([
-                    getDocs(collection(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.items)),
-                    getDocs(collection(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.transactions)),
-                    getDocs(collection(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.accounts))
-                ]);
-
-                const cloudItems = [];
-                itemsSnap.forEach((d) => {
-                    const data = d.data();
-                    if (data && (data.code || data.name)) {
-                        importedOrSyncedItemPush(cloudItems, { ...data, id: String(data.id || data.code || d.id) });
-                    }
-                });
-                if (cloudItems.length > 0) {
-                    state.items = mergeItemsList([], cloudItems);
-                }
-
-                const cloudTx = [];
-                txSnap.forEach((d) => {
-                    const data = d.data();
-                    if (data && (data.itemCode || data.itemName)) {
-                        cloudTx.push({ ...data, id: String(data.id || d.id), timestamp: Number(data.timestamp) || Date.now() });
-                    }
-                });
-                if (cloudTx.length > 0) {
-                    state.transactions = mergeTransactionsList([], cloudTx);
-                }
-
-                const cloudAcc = [];
-                accSnap.forEach((d) => {
-                    const data = d.data();
-                    if (data && data.email) {
-                        cloudAcc.push({ ...data, id: String(data.id || d.id) });
-                    }
-                });
-                if (cloudAcc.length > 0) {
-                    state.accounts = cloudAcc;
-                }
-
-                saveState();
-                renderAll();
-                updateSyncBadge('Realtime Sync', true);
-                return true;
-            } catch (err) {
-                handleFirestoreError(err, 'fetch-state');
-                return false;
-            }
-        }
-
-        async function saveItemToCloud(itemObj) {
-            notifyOtherTabs({ type: 'state-updated', source: 'item', ts: Date.now() });
-            await pushSnapshotToRelay('item');
-            if (!itemObj) return false;
-            const ready = await ensureCloudReady();
-            if (!ready || !db || cloudPermissionDenied) return false;
-            try {
-                const id = String(itemObj.id || itemObj.code);
-                await setDoc(
-                    doc(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.items, id),
-                    { ...itemObj, id, updatedAt: Date.now() },
-                    { merge: true }
-                );
-                return true;
-            } catch (err) {
-                handleFirestoreError(err, 'save-item');
-                return false;
-            }
-        }
-
-        async function deleteItemFromCloud(itemId) {
-            notifyOtherTabs({ type: 'state-updated', source: 'delete-item', ts: Date.now() });
-            await pushSnapshotToRelay('delete-item');
-            if (!itemId) return false;
-            const ready = await ensureCloudReady();
-            if (!ready || !db || cloudPermissionDenied) return false;
-            try {
-                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.items, String(itemId)));
-                return true;
-            } catch (err) {
-                handleFirestoreError(err, 'delete-item');
-                return false;
-            }
-        }
-
-        async function saveBatchItemsToCloud(itemsArr) {
-            notifyOtherTabs({ type: 'state-updated', source: 'import-excel', ts: Date.now() });
-            await pushSnapshotToRelay('import-excel');
-            if (!Array.isArray(itemsArr) || itemsArr.length === 0) return false;
-            const ready = await ensureCloudReady();
-            if (!ready || !db || cloudPermissionDenied) return false;
-            try {
-                await Promise.all(
-                    itemsArr.map((it) => {
-                        const id = String(it.id || it.code);
-                        return setDoc(
-                            doc(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.items, id),
-                            { ...it, id, updatedAt: Date.now() },
-                            { merge: true }
-                        );
-                    })
-                );
-                return true;
-            } catch (err) {
-                handleFirestoreError(err, 'save-batch-items');
-                return false;
-            }
-        }
-
-        async function saveTransactionToCloud(txObj, updatedItemObj) {
-            notifyOtherTabs({ type: 'state-updated', source: 'transaction', ts: Date.now() });
-            await pushSnapshotToRelay('transaction');
-            const ready = await ensureCloudReady();
-            if (!ready || !db || cloudPermissionDenied) return false;
-            try {
-                const txId = String(txObj.id || `tx-${Date.now()}`);
-                const writes = [
-                    setDoc(
-                        doc(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.transactions, txId),
-                        { ...txObj, id: txId, updatedAt: Date.now() },
-                        { merge: true }
-                    )
-                ];
-
-                if (updatedItemObj && (updatedItemObj.id || updatedItemObj.code)) {
-                    const itemId = String(updatedItemObj.id || updatedItemObj.code);
-                    writes.push(
-                        setDoc(
-                            doc(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.items, itemId),
-                            { ...updatedItemObj, id: itemId, updatedAt: Date.now() },
-                            { merge: true }
-                        )
-                    );
-                }
-
-                await Promise.all(writes);
-                return true;
-            } catch (err) {
-                handleFirestoreError(err, 'save-transaction');
-                return false;
-            }
-        }
-
-        async function saveAccountToCloud(accountObj) {
-            notifyOtherTabs({ type: 'state-updated', source: 'account', ts: Date.now() });
-            await pushSnapshotToRelay('account');
-            if (!accountObj) return false;
-            const ready = await ensureCloudReady();
-            if (!ready || !db || cloudPermissionDenied) return false;
-            try {
-                const id = String(accountObj.id);
-                await setDoc(
-                    doc(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.accounts, id),
-                    { ...accountObj, id, updatedAt: Date.now() },
-                    { merge: true }
-                );
-                return true;
-            } catch (err) {
-                handleFirestoreError(err, 'save-account');
-                return false;
-            }
-        }
-
-        async function deleteAccountFromCloud(accId) {
-            notifyOtherTabs({ type: 'state-updated', source: 'delete-account', ts: Date.now() });
-            await pushSnapshotToRelay('delete-account');
-            if (!accId) return false;
-            const ready = await ensureCloudReady();
-            if (!ready || !db || cloudPermissionDenied) return false;
-            try {
-                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', CLOUD_COLLECTIONS.accounts, String(accId)));
-                return true;
-            } catch (err) {
-                handleFirestoreError(err, 'delete-account');
-                return false;
-            }
-        }
+        // -------------------------------------------------------------------
+        // 13. EKSPOR FUNGSI KE WINDOW & INISIALISASI AWAL
+        // -------------------------------------------------------------------
+        Object.assign(window, {
+            triggerInstallApp,
+            openInstallGuideModal,
+            closeInstallGuideModal,
+            togglePasswordVisibility,
+            handleLogin,
+            handleLogout,
+            switchTab,
+            toggleLowStockFilter,
+            renderStockList,
+            openItemModal,
+            closeItemModal,
+            handleItemFormSubmit,
+            confirmDeleteItem,
+            openQrModal,
+            closeQrModal,
+            downloadQrLabelImage,
+            setTxMode,
+            populateTxItemSelect,
+            updateSelectedItemPreview,
+            startCameraScanner,
+            stopCameraScanner,
+            handleTxSubmit,
+            toggleCustomDateInput,
+            renderHistoryList,
+            exportHistoryToExcel,
+            openImportModal,
+            closeImportModal,
+            downloadExcelTemplate,
+            processExcelImport,
+            openAccountModal,
+            closeAccountModal,
+            handleAddAccount,
+            openEditAccountModal,
+            closeEditAccountModal,
+            handleSaveEditedAccount,
+            confirmDeleteAccount,
+            openYesNoConfirmModal,
+            closeYesNoConfirmModal,
+            executeYesNoConfirm,
+            openCloudSettingsModal,
+            closeCloudSettingsModal,
+            handleSaveCloudSettings,
+            clearSavedCloudConfig,
+            fetchCloudStateNow
+        });
 
         if (broadcastChannel) {
             broadcastChannel.onmessage = () => {
                 if (isSyncingFromCloud) return;
-                const fresh = loadState();
-                state.items = mergeItemsList(state.items, fresh.items);
-                state.transactions = mergeTransactionsList(state.transactions, fresh.transactions);
-                if (Array.isArray(fresh.accounts) && fresh.accounts.length > 0) {
-                    state.accounts = fresh.accounts;
+                state = loadState();
+                if (currentUser) {
+                    renderActiveTab();
                 }
-                renderAll();
             };
         }
 
-        window.addEventListener('hashchange', () => {
-            if (isSyncingFromCloud) return;
-            const fresh = loadState();
-            state.items = mergeItemsList(state.items, fresh.items);
-            state.transactions = mergeTransactionsList(state.transactions, fresh.transactions);
-            if (Array.isArray(fresh.accounts) && fresh.accounts.length > 0) {
-                state.accounts = fresh.accounts;
-            }
-            renderAll();
-        });
-
-        setInterval(() => {
-            if (currentUser && document.visibilityState === 'visible') {
-                window.fetchCloudStateNow();
-            }
-        }, 1500);
-
-        // -------------------------------------------------------------------
-        // 13. INISIALISASI SAAT HALAMAN DIMUAT
-        // -------------------------------------------------------------------
-        window.addEventListener('DOMContentLoaded', () => {
-            refreshIcons();
-            ensureCloudReady().then((ready) => {
-                if (ready) {
-                    fetchCloudStateNow();
-                } else {
-                    pullSnapshotFromRelay();
+        window.addEventListener('storage', (e) => {
+            if (e.key === STORAGE_KEY) {
+                state = loadState();
+                if (currentUser) {
+                    renderActiveTab();
                 }
-            });
-
-            const savedSessionRaw = safeReadStorage(SESSION_KEY);
-            if (savedSessionRaw) {
-                try {
-                    const savedSession = JSON.parse(savedSessionRaw);
-                    const foundUser = state.accounts.find(
-                        (a) => a.id === savedSession.id || String(a.email).toLowerCase() === String(savedSession.email).toLowerCase()
-                    );
-                    if (foundUser) {
-                        currentUser = { ...foundUser };
-                        showAppShell();
-                        return;
-                    }
-                } catch (_) {}
             }
-
-            showAuthScreen();
         });
+
+        window.addEventListener('focus', () => {
+            pullSnapshotFromCrossDeviceCloud(false);
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                pullSnapshotFromCrossDeviceCloud(false);
+            }
+        });
+
+        // Bootstrapping sesi & koneksi cloud
+        refreshIcons();
+        initCloudConnection();
+
+        const savedSessionRaw = safeReadStorage(SESSION_KEY);
+        if (savedSessionRaw) {
+            try {
+                const savedUser = JSON.parse(savedSessionRaw);
+                if (savedUser && savedUser.email) {
+                    const exists = state.accounts.some(
+                        (acc) => String(acc.email).toLowerCase() === String(savedUser.email).toLowerCase()
+                    );
+                    if (exists) {
+                        currentUser = savedUser;
+                        enterAppShell();
+                    }
+                }
+            } catch (_) {}
+        }
     </script>
 </body>
 </html>
