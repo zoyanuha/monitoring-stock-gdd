@@ -176,6 +176,10 @@
                     <span id="role-badge" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30">
                         KEY ADMIN
                     </span>
+                    <button type="button" onclick="openCloudSettingsModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-400/30 transition" title="Pengaturan Cloud & Sinkronisasi Realtime">
+                        <i data-lucide="cloud" class="w-3.5 h-3.5 text-blue-300"></i>
+                        <span>Cloud</span>
+                    </button>
                     <button type="button" onclick="handleLogout()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white border border-slate-700 hover:border-rose-500 transition">
                         <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
                         <span>Keluar</span>
@@ -746,6 +750,44 @@
     </div>
 
     <!-- ===================================================================== -->
+    <!-- MODAL 8: PENGATURAN CLOUD REALTIME (FIREBASE FIRESTORE)              -->
+    <!-- ===================================================================== -->
+    <div id="cloud-settings-modal" class="hidden fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-lg font-extrabold text-slate-900">Pengaturan Cloud Realtime</h3>
+                    <p class="text-xs text-slate-500">Hubungkan ke Firebase Firestore agar sinkronisasi lintas perangkat aktif</p>
+                </div>
+                <button type="button" onclick="closeCloudSettingsModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="cloud-settings-form" onsubmit="handleSaveCloudSettings(event)" class="space-y-3.5">
+                <div>
+                    <label for="cloud-room-input" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">ID Room / Ruang Sinkronisasi</label>
+                    <input type="text" id="cloud-room-input" required placeholder="gdd_stock_gedung_d_room_v1" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-xs sm:text-sm font-semibold">
+                </div>
+
+                <div>
+                    <label for="cloud-firebase-json" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Firebase Config (JSON)</label>
+                    <textarea id="cloud-firebase-json" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-xs font-mono"></textarea>
+                    <p class="text-[11px] text-slate-400 mt-1">Kosongkan jika hanya memakai Room lokal/multi-tab; isi JSON Firebase untuk sinkronisasi cloud antar perangkat berbeda.</p>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <button type="button" onclick="clearSavedCloudConfig()" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 transition">Reset Cloud</button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeCloudSettingsModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow transition">Simpan & Hubungkan</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
     <!-- JAVASCRIPT UTAMA & SINKRONISASI CLOUD REALTIME (FIREBASE FIRESTORE)    -->
     <!-- ===================================================================== -->
     <script type="module">
@@ -766,6 +808,7 @@
         // -------------------------------------------------------------------
         const STORAGE_KEY = 'gdd_stock_system_v1';
         const SESSION_KEY = 'gdd_stock_session_v1';
+        const CLOUD_CONFIG_STORAGE_KEY = 'gdd_custom_cloud_config_v1';
         const CLOUD_COLLECTIONS = {
             items: 'gdd_items',
             transactions: 'gdd_transactions',
@@ -971,6 +1014,13 @@
 
         function getSyncRoomKey() {
             try {
+                const savedRaw = safeReadStorage(CLOUD_CONFIG_STORAGE_KEY);
+                if (savedRaw) {
+                    const parsed = JSON.parse(savedRaw);
+                    if (parsed && typeof parsed.roomKey === 'string' && parsed.roomKey.trim()) {
+                        return parsed.roomKey.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+                    }
+                }
                 if (typeof window.__GDD_SYNC_ROOM__ === 'string' && window.__GDD_SYNC_ROOM__.trim()) {
                     return window.__GDD_SYNC_ROOM__.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
                 }
@@ -2554,6 +2604,13 @@
         // -------------------------------------------------------------------
         function parseFirebaseConfig() {
             try {
+                const savedRaw = safeReadStorage(CLOUD_CONFIG_STORAGE_KEY);
+                if (savedRaw) {
+                    const parsed = JSON.parse(savedRaw);
+                    if (parsed && parsed.firebaseConfig && typeof parsed.firebaseConfig === 'object' && parsed.firebaseConfig.apiKey) {
+                        return parsed.firebaseConfig;
+                    }
+                }
                 if (typeof window.__GDD_CLOUD_CONFIG__ === 'object' && window.__GDD_CLOUD_CONFIG__?.firebaseConfig) {
                     return window.__GDD_CLOUD_CONFIG__.firebaseConfig;
                 }
@@ -2566,27 +2623,139 @@
             return null;
         }
 
-        async function ensureCloudReady() {
-            if (cloudReadyPromise) return cloudReadyPromise;
-            if (cloudPermissionDenied) {
-                startRealtimeRelayLoop();
-                return false;
+        window.openCloudSettingsModal = function () {
+            const roomInput = document.getElementById('cloud-room-input');
+            const jsonInput = document.getElementById('cloud-firebase-json');
+            if (roomInput) {
+                roomInput.value = getSyncRoomKey();
+            }
+            if (jsonInput) {
+                const cfg = parseFirebaseConfig();
+                jsonInput.value = cfg ? JSON.stringify(cfg, null, 2) : '';
+            }
+            document.getElementById('cloud-settings-modal')?.classList.remove('hidden');
+            refreshIcons();
+        };
+
+        window.closeCloudSettingsModal = function () {
+            document.getElementById('cloud-settings-modal')?.classList.add('hidden');
+        };
+
+        window.handleSaveCloudSettings = async function (event) {
+            event.preventDefault();
+            const roomKeyRaw = String(document.getElementById('cloud-room-input')?.value || '').trim();
+            const jsonRaw = String(document.getElementById('cloud-firebase-json')?.value || '').trim();
+            const cleanRoomKey = (roomKeyRaw || 'gdd_stock_gedung_d_room_v1').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+            let parsedConfig = null;
+            if (jsonRaw) {
+                try {
+                    const candidate = JSON.parse(jsonRaw);
+                    if (!candidate || typeof candidate !== 'object' || !candidate.apiKey) {
+                        showToast('JSON Firebase harus berisi minimal properti "apiKey".', 'warning');
+                        return;
+                    }
+                    parsedConfig = candidate;
+                } catch (_) {
+                    showToast('Format JSON Firebase tidak valid.', 'error');
+                    return;
+                }
             }
 
-            cloudReadyPromise = (async () => {
-                const cfg = parseFirebaseConfig();
-                if (!cfg || !cfg.apiKey) {
-                    startRealtimeRelayLoop();
-                    return false;
-                }
+            safeWriteStorage(
+                CLOUD_CONFIG_STORAGE_KEY,
+                JSON.stringify({
+                    roomKey: cleanRoomKey,
+                    firebaseConfig: parsedConfig
+                })
+            );
 
+            // Reset koneksi Firestore sebelumnya agar inisialisasi baru berjalan bersih
+            cloudUnsubscribers.forEach((fn) => {
+                try { fn(); } catch (_) {}
+            });
+            cloudUnsubscribers = [];
+            cloudListenersAttached = false;
+            cloudPermissionDenied = false;
+            cloudRealtimeActive = false;
+            cloudReadyPromise = null;
+            firebaseApp = null;
+            auth = null;
+            db = null;
+            lastAppliedSyncTs = 0;
+
+            closeCloudSettingsModal();
+            updateSyncBadge('Menghubungkan...', false);
+
+            const ready = await ensureCloudReady();
+            if (ready) {
+                await fetchCloudStateNow();
+                showToast(`Terhubung ke cloud room "${cleanRoomKey}".`, 'success');
+            } else {
+                await pullSnapshotFromRelay();
+                showToast(`Room "${cleanRoomKey}" disimpan. Sinkronisasi multi-tab/relay aktif.`, 'info');
+            }
+        };
+
+        window.clearSavedCloudConfig = async function () {
+            safeRemoveStorage(CLOUD_CONFIG_STORAGE_KEY);
+            cloudUnsubscribers.forEach((fn) => {
+                try { fn(); } catch (_) {}
+            });
+            cloudUnsubscribers = [];
+            cloudListenersAttached = false;
+            cloudPermissionDenied = false;
+            cloudRealtimeActive = false;
+            cloudReadyPromise = null;
+            firebaseApp = null;
+            auth = null;
+            db = null;
+
+            closeCloudSettingsModal();
+            updateSyncBadge('Lokal & Multi-Tab', false);
+            await pullSnapshotFromRelay();
+            showToast('Pengaturan cloud direset ke default.', 'info');
+        };
+
+        async function ensureCloudReady() {
+            if (cloudReadyPromise) return cloudReadyPromise;
+
+            cloudReadyPromise = (async () => {
                 try {
-                    appId = (typeof __app_id !== 'undefined' && __app_id)
-                        ? String(__app_id).replace(/[^a-zA-Z0-9_-]/g, '_')
-                        : 'stock-gdd-default';
+                    const customRaw = safeReadStorage(CLOUD_CONFIG_STORAGE_KEY);
+                    let customRoom = '';
+                    let customConfig = null;
+                    if (customRaw) {
+                        const parsed = JSON.parse(customRaw);
+                        if (parsed && typeof parsed === 'object') {
+                            if (typeof parsed.roomKey === 'string' && parsed.roomKey.trim()) {
+                                customRoom = parsed.roomKey.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+                            }
+                            if (parsed.firebaseConfig && typeof parsed.firebaseConfig === 'object' && parsed.firebaseConfig.apiKey) {
+                                customConfig = parsed.firebaseConfig;
+                            }
+                        }
+                    }
+
+                    if (customRoom) {
+                        appId = customRoom;
+                    } else if (typeof __app_id !== 'undefined' && __app_id) {
+                        appId = String(__app_id);
+                    } else if (typeof window.__GDD_CLOUD_CONFIG__ === 'object' && window.__GDD_CLOUD_CONFIG__?.roomKey) {
+                        appId = String(window.__GDD_CLOUD_CONFIG__.roomKey).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+                    } else {
+                        appId = getSyncRoomKey();
+                    }
+
+                    const firebaseConfig = customConfig || parseFirebaseConfig();
+                    if (!firebaseConfig || !firebaseConfig.apiKey || !firebaseConfig.projectId) {
+                        startRealtimeRelayLoop();
+                        updateSyncBadge('Lokal & Multi-Tab', false);
+                        return false;
+                    }
 
                     if (!firebaseApp) {
-                        firebaseApp = initializeApp(cfg);
+                        firebaseApp = initializeApp(firebaseConfig);
                     }
                     if (!auth) {
                         auth = getAuth(firebaseApp);
@@ -2598,10 +2767,9 @@
                     const signedInUser = await new Promise((resolve) => {
                         let settled = false;
                         const finish = (u) => {
-                            if (!settled) {
-                                settled = true;
-                                resolve(u || null);
-                            }
+                            if (settled) return;
+                            settled = true;
+                            resolve(u || null);
                         };
                         const unsub = onAuthStateChanged(auth, async (user) => {
                             if (user) {
@@ -2626,6 +2794,7 @@
 
                     if (!signedInUser) {
                         startRealtimeRelayLoop();
+                        updateSyncBadge('Lokal & Multi-Tab', false);
                         return false;
                     }
 
@@ -2637,6 +2806,7 @@
                 } catch (err) {
                     console.warn('Cloud init fallback:', err);
                     startRealtimeRelayLoop();
+                    updateSyncBadge('Lokal & Multi-Tab', false);
                     return false;
                 }
             })();
