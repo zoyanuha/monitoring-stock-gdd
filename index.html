@@ -112,9 +112,10 @@
                     <div class="min-w-0">
                         <div class="flex items-center gap-2">
                             <span class="font-extrabold text-base sm:text-lg tracking-tight text-slate-900 truncate">Stock Gd.D</span>
-                            <span id="realtime-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" title="Sinkronisasi Real-Time Aktif"></span>
+                            <span id="realtime-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0" title="Menghubungkan sinkronisasi multi-device..."></span>
+                            <span id="realtime-status-text" class="hidden md:inline-block text-[10px] font-bold text-slate-500">Menghubungkan...</span>
                         </div>
-                        <p class="text-[11px] font-medium text-slate-500 truncate">Monitoring Stock Gd.D • Realtime</p>
+                        <p class="text-[11px] font-medium text-slate-500 truncate">Monitoring Stock Gd.D • Realtime Multi-Device</p>
                     </div>
                 </div>
 
@@ -557,7 +558,20 @@
         </div>
     </div>
 
-    <script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import {
+            getFirestore,
+            doc,
+            getDoc,
+            setDoc,
+            deleteDoc,
+            onSnapshot,
+            collection,
+            writeBatch
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
         const STORAGE_KEYS = {
             SESSION: 'gdd_stock_session_v1',
             ACTIVE_TAB: 'gdd_stock_active_tab_v1',
@@ -596,6 +610,33 @@
         let pendingConfirmAction = null;
         let activeQrItem = null;
         let memoryFallbackStorage = {};
+
+        // State koneksi Cloud Real-Time Multi-Device
+        let db = null;
+        let auth = null;
+        let cloudUser = null;
+        let cloudReady = false;
+        let unsubItems = null;
+        let unsubTransactions = null;
+        let unsubAccounts = null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'monitoring-stock-gdd';
+
+        function updateRealtimeBadge(isOnline, labelText) {
+            const dot = document.getElementById('realtime-dot');
+            const textEl = document.getElementById('realtime-status-text');
+            if (dot) {
+                dot.className = isOnline
+                    ? 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0'
+                    : 'w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0';
+                dot.title = labelText || (isOnline ? 'Sinkronisasi Multi-Device Aktif' : 'Mode Lokal');
+            }
+            if (textEl) {
+                textEl.textContent = labelText || (isOnline ? 'Cloud Live' : 'Lokal');
+                textEl.className = isOnline
+                    ? 'hidden md:inline-block text-[10px] font-bold text-emerald-600'
+                    : 'hidden md:inline-block text-[10px] font-bold text-amber-600';
+            }
+        }
 
         function refreshIcons() {
             try {
@@ -642,23 +683,8 @@
         function togglePasswordVisibility(inputId, iconId) {
             const inputEl = document.getElementById(inputId);
             if (!inputEl) return;
-
             inputEl.type = inputEl.type === 'password' ? 'text' : 'password';
             syncPasswordIcon(inputId, iconId);
-        }
-
-        function togglePasswordVisibility(inputId, iconId) {
-            const inputEl = document.getElementById(inputId);
-            const iconEl = document.getElementById(iconId);
-            if (!inputEl) return;
-
-            const isPassword = inputEl.type === 'password';
-            inputEl.type = isPassword ? 'text' : 'password';
-
-            if (iconEl) {
-                iconEl.setAttribute('data-lucide', isPassword ? 'eye-off' : 'eye');
-                refreshIcons();
-            }
         }
 
         function safeReadStorage(key) {
@@ -668,7 +694,7 @@
                     if (val !== null) return val;
                 }
             } catch (err) {
-                console.warn('localStorage tidak dapat dibaca, memakai fallback memori:', err);
+                console.warn('localStorage tidak dapat dibaca:', err);
             }
             return Object.prototype.hasOwnProperty.call(memoryFallbackStorage, key)
                 ? memoryFallbackStorage[key]
@@ -682,7 +708,7 @@
                     window.localStorage.setItem(key, value);
                 }
             } catch (err) {
-                console.warn('localStorage tidak dapat ditulis, memakai fallback memori:', err);
+                console.warn('localStorage tidak dapat ditulis:', err);
             }
         }
 
@@ -693,7 +719,7 @@
                     window.localStorage.removeItem(key);
                 }
             } catch (err) {
-                console.warn('localStorage tidak dapat dihapus, memakai fallback memori:', err);
+                console.warn('localStorage tidak dapat dihapus:', err);
             }
         }
 
@@ -720,18 +746,14 @@
             }, duration);
         }
 
-        function loadState() {
+        function loadLocalFallbackState() {
             try {
                 const rawAccounts = safeReadStorage(STORAGE_KEYS.ACCOUNTS);
                 const parsedAccounts = rawAccounts ? JSON.parse(rawAccounts) : null;
                 state.accounts = Array.isArray(parsedAccounts) && parsedAccounts.length > 0
                     ? parsedAccounts
                     : DEFAULT_ACCOUNTS.map((acc) => ({ ...acc }));
-                if (!rawAccounts) {
-                    safeWriteStorage(STORAGE_KEYS.ACCOUNTS, JSON.stringify(state.accounts));
-                }
-            } catch (err) {
-                console.error('Gagal memuat data akun:', err);
+            } catch {
                 state.accounts = DEFAULT_ACCOUNTS.map((acc) => ({ ...acc }));
             }
 
@@ -741,11 +763,7 @@
                 state.items = Array.isArray(parsedItems)
                     ? parsedItems
                     : DEFAULT_ITEMS.map((item) => ({ ...item }));
-                if (!rawItems) {
-                    safeWriteStorage(STORAGE_KEYS.ITEMS, JSON.stringify(state.items));
-                }
-            } catch (err) {
-                console.error('Gagal memuat data item:', err);
+            } catch {
                 state.items = DEFAULT_ITEMS.map((item) => ({ ...item }));
             }
 
@@ -753,8 +771,7 @@
                 const rawTx = safeReadStorage(STORAGE_KEYS.TRANSACTIONS);
                 const parsedTx = rawTx ? JSON.parse(rawTx) : null;
                 state.transactions = Array.isArray(parsedTx) ? parsedTx : [];
-            } catch (err) {
-                console.error('Gagal memuat data transaksi:', err);
+            } catch {
                 state.transactions = [];
             }
 
@@ -762,8 +779,7 @@
                 const rawSession = safeReadStorage(STORAGE_KEYS.SESSION);
                 const parsedSession = rawSession ? JSON.parse(rawSession) : null;
                 state.session = parsedSession && parsedSession.email ? parsedSession : null;
-            } catch (err) {
-                console.error('Gagal memuat sesi login:', err);
+            } catch {
                 state.session = null;
             }
 
@@ -773,7 +789,7 @@
             }
         }
 
-        function saveState() {
+        function cacheStateLocally() {
             safeWriteStorage(STORAGE_KEYS.ACCOUNTS, JSON.stringify(state.accounts));
             safeWriteStorage(STORAGE_KEYS.ITEMS, JSON.stringify(state.items));
             safeWriteStorage(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(state.transactions));
@@ -783,6 +799,229 @@
                 safeRemoveStorage(STORAGE_KEYS.SESSION);
             }
             safeWriteStorage(STORAGE_KEYS.ACTIVE_TAB, state.activeTab);
+        }
+
+        // Helper Firestore untuk Sinkronisasi Real-Time antar Semua Device
+        function getPublicCollectionRef(collectionName) {
+            return collection(db, 'artifacts', appId, 'public', 'data', collectionName);
+        }
+
+        function getPublicDocRef(collectionName, docId) {
+            return doc(db, 'artifacts', appId, 'public', 'data', collectionName, String(docId));
+        }
+
+        async function seedDefaultCloudDataIfNeeded() {
+            if (!db || !cloudUser) return;
+            const metaRef = getPublicDocRef('gdd_meta', 'initialized');
+            const metaSnap = await getDoc(metaRef);
+            if (metaSnap.exists()) return;
+
+            const batch = writeBatch(db);
+            DEFAULT_ACCOUNTS.forEach((acc) => {
+                batch.set(getPublicDocRef('gdd_accounts', acc.id), acc);
+            });
+            DEFAULT_ITEMS.forEach((item) => {
+                batch.set(getPublicDocRef('gdd_items', item.id), item);
+            });
+            batch.set(metaRef, { initializedAt: new Date().toISOString() });
+            await batch.commit();
+        }
+
+        function attachRealtimeCloudListeners() {
+            if (!db || !cloudUser) return;
+
+            if (unsubItems) unsubItems();
+            if (unsubTransactions) unsubTransactions();
+            if (unsubAccounts) unsubAccounts();
+
+            // 1. Listener Real-Time Stok Barang Gd.D (otomatis update semua device)
+            unsubItems = onSnapshot(
+                getPublicCollectionRef('gdd_items'),
+                (snapshot) => {
+                    const cloudItems = [];
+                    snapshot.forEach((docSnap) => {
+                        const data = docSnap.data();
+                        if (data && data.code) {
+                            cloudItems.push({
+                                id: docSnap.id,
+                                code: String(data.code),
+                                name: String(data.name || ''),
+                                unit: String(data.unit || 'pcs'),
+                                stock: Number(data.stock) || 0,
+                                minStock: Number(data.minStock) || 0
+                            });
+                        }
+                    });
+                    cloudItems.sort((a, b) => String(a.code).localeCompare(String(b.code)));
+                    state.items = cloudItems;
+                    cacheStateLocally();
+                    if (state.session) {
+                        renderStockList();
+                        renderTxItemOptions();
+                    }
+                },
+                (err) => {
+                    console.error('Error sinkronisasi item stok:', err);
+                    updateRealtimeBadge(false, 'Sync Terputus');
+                }
+            );
+
+            // 2. Listener Real-Time Riwayat Transaksi IN/OUT
+            unsubTransactions = onSnapshot(
+                getPublicCollectionRef('gdd_transactions'),
+                (snapshot) => {
+                    const cloudTx = [];
+                    snapshot.forEach((docSnap) => {
+                        const data = docSnap.data();
+                        if (data) {
+                            cloudTx.push({ id: docSnap.id, ...data });
+                        }
+                    });
+                    cloudTx.sort((a, b) => new Date(a.timestamp || 0) - new Date(b.timestamp || 0));
+                    state.transactions = cloudTx;
+                    cacheStateLocally();
+                    if (state.session) {
+                        renderHistoryList();
+                    }
+                },
+                (err) => {
+                    console.error('Error sinkronisasi riwayat transaksi:', err);
+                }
+            );
+
+            // 3. Listener Real-Time Daftar Akun Admin
+            unsubAccounts = onSnapshot(
+                getPublicCollectionRef('gdd_accounts'),
+                (snapshot) => {
+                    const cloudAccounts = [];
+                    snapshot.forEach((docSnap) => {
+                        const data = docSnap.data();
+                        if (data && data.email) {
+                            cloudAccounts.push({ id: docSnap.id, ...data });
+                        }
+                    });
+                    if (cloudAccounts.length > 0) {
+                        state.accounts = cloudAccounts;
+                        cacheStateLocally();
+                        if (state.session) {
+                            const updatedSelf = cloudAccounts.find(
+                                (acc) => String(acc.email).toLowerCase() === String(state.session.email).toLowerCase()
+                            );
+                            if (updatedSelf) {
+                                state.session.name = updatedSelf.name;
+                                state.session.role = updatedSelf.role || 'ADMIN';
+                                applyRolePermissions();
+                            }
+                            renderAccountList();
+                        }
+                    }
+                },
+                (err) => {
+                    console.error('Error sinkronisasi akun:', err);
+                }
+            );
+        }
+
+        async function initCloudSync() {
+            try {
+                if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+                    updateRealtimeBadge(false, 'Mode Lokal');
+                    return;
+                }
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    cloudUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    cloudUser = cred.user;
+                }
+
+                if (!cloudUser) return;
+                await seedDefaultCloudDataIfNeeded();
+                attachRealtimeCloudListeners();
+                cloudReady = true;
+                updateRealtimeBadge(true, 'Cloud Live');
+            } catch (err) {
+                console.error('Gagal menginisialisasi Cloud Real-Time Sync:', err);
+                cloudReady = false;
+                updateRealtimeBadge(false, 'Mode Lokal');
+            }
+        }
+
+        async function saveItemToCloud(item) {
+            cacheStateLocally();
+            if (!db || !cloudUser) return;
+            await setDoc(getPublicDocRef('gdd_items', item.id), {
+                id: item.id,
+                code: item.code,
+                name: item.name,
+                unit: item.unit,
+                stock: Number(item.stock) || 0,
+                minStock: Number(item.minStock) || 0,
+                updatedAt: new Date().toISOString()
+            });
+        }
+
+        async function deleteItemFromCloud(itemId) {
+            cacheStateLocally();
+            if (!db || !cloudUser) return;
+            await deleteDoc(getPublicDocRef('gdd_items', itemId));
+        }
+
+        async function saveBatchItemsToCloud(itemsList) {
+            cacheStateLocally();
+            if (!db || !cloudUser || !Array.isArray(itemsList) || itemsList.length === 0) return;
+            const chunkSize = 400;
+            for (let i = 0; i < itemsList.length; i += chunkSize) {
+                const batch = writeBatch(db);
+                const slice = itemsList.slice(i, i + chunkSize);
+                slice.forEach((item) => {
+                    batch.set(getPublicDocRef('gdd_items', item.id), {
+                        id: item.id,
+                        code: item.code,
+                        name: item.name,
+                        unit: item.unit,
+                        stock: Number(item.stock) || 0,
+                        minStock: Number(item.minStock) || 0,
+                        updatedAt: new Date().toISOString()
+                    });
+                });
+                await batch.commit();
+            }
+        }
+
+        async function saveTransactionToCloud(txRecord, updatedItem) {
+            cacheStateLocally();
+            if (!db || !cloudUser) return;
+            const batch = writeBatch(db);
+            batch.set(getPublicDocRef('gdd_transactions', txRecord.id), txRecord);
+            batch.set(getPublicDocRef('gdd_items', updatedItem.id), {
+                id: updatedItem.id,
+                code: updatedItem.code,
+                name: updatedItem.name,
+                unit: updatedItem.unit,
+                stock: Number(updatedItem.stock) || 0,
+                minStock: Number(updatedItem.minStock) || 0,
+                updatedAt: new Date().toISOString()
+            });
+            await batch.commit();
+        }
+
+        async function saveAccountToCloud(accountObj) {
+            cacheStateLocally();
+            if (!db || !cloudUser) return;
+            await setDoc(getPublicDocRef('gdd_accounts', accountObj.id), accountObj);
+        }
+
+        async function deleteAccountFromCloud(accountId) {
+            cacheStateLocally();
+            if (!db || !cloudUser) return;
+            await deleteDoc(getPublicDocRef('gdd_accounts', accountId));
         }
 
         function isKeyAdmin() {
@@ -818,9 +1057,7 @@
             }
             const emailInput = document.getElementById('login-email');
             const passInput = document.getElementById('login-password');
-            if (emailInput) {
-                emailInput.value = '';
-            }
+            if (emailInput) emailInput.value = '';
             if (passInput) {
                 passInput.value = '';
                 passInput.type = 'password';
@@ -837,7 +1074,7 @@
             refreshIcons();
         }
 
-        function handleLogin(event) {
+        async function handleLogin(event) {
             event.preventDefault();
             const emailInput = document.getElementById('login-email')?.value.trim().toLowerCase() || '';
             const passwordInput = document.getElementById('login-password')?.value || '';
@@ -845,6 +1082,10 @@
             if (!emailInput || passwordInput.length < 6) {
                 showToast('Masukkan email dan password minimal 6 karakter.', 'warning');
                 return;
+            }
+
+            if (!cloudReady && db && cloudUser) {
+                await seedDefaultCloudDataIfNeeded();
             }
 
             if (!Array.isArray(state.accounts) || state.accounts.length === 0) {
@@ -867,9 +1108,9 @@
                 role: matchedAccount.role || 'ADMIN'
             };
 
-            saveState();
+            cacheStateLocally();
             showAppShell();
-            showToast(`Selamat datang, ${state.session.name}!`, 'success');
+            showToast(`Selamat datang, ${state.session.name}! Data stok tersinkronisasi.`, 'success');
         }
 
         function handleLogout() {
@@ -1069,34 +1310,59 @@
                 message: editId
                     ? `Apakah Anda yakin ingin menyimpan perubahan pada ${code} - ${name}?`
                     : `Apakah Anda yakin ingin menambahkan item baru ${code} - ${name} (Stok awal: 0 ${unit})?`,
-                onConfirm: () => {
-                    if (editId) {
-                        const target = state.items.find((it) => it.id === editId);
-                        if (target) {
-                            target.code = code;
-                            target.name = name;
-                            target.unit = unit;
-                            target.minStock = minStock;
+                onConfirm: async () => {
+                    try {
+                        let savedObj = null;
+                        if (editId) {
+                            const target = state.items.find((it) => it.id === editId);
+                            if (target) {
+                                if (target.id !== code) {
+                                    await deleteItemFromCloud(target.id);
+                                    state.items = state.items.filter((it) => it.id !== editId);
+                                    savedObj = {
+                                        id: code,
+                                        code,
+                                        name,
+                                        unit,
+                                        stock: target.stock,
+                                        minStock
+                                    };
+                                    state.items.push(savedObj);
+                                } else {
+                                    target.code = code;
+                                    target.name = name;
+                                    target.unit = unit;
+                                    target.minStock = minStock;
+                                    savedObj = { ...target };
+                                }
+                            }
+                        } else {
+                            savedObj = {
+                                id: code,
+                                code,
+                                name,
+                                unit,
+                                stock: 0,
+                                minStock
+                            };
+                            state.items.push(savedObj);
                         }
-                    } else {
-                        state.items.push({
-                            id: code,
-                            code,
-                            name,
-                            unit,
-                            stock: 0,
-                            minStock
-                        });
+
+                        if (savedObj) {
+                            await saveItemToCloud(savedObj);
+                        }
+                        closeItemModal();
+                        renderAll();
+                        showToast(
+                            editId
+                                ? `Perubahan barang ${code} - ${name} tersinkronisasi ke semua device.`
+                                : `Barang baru ${code} - ${name} tersinkronisasi ke semua device.`,
+                            'success'
+                        );
+                    } catch (err) {
+                        console.error('Gagal menyimpan item ke cloud:', err);
+                        showToast('Gagal menyinkronkan item ke server.', 'error');
                     }
-                    saveState();
-                    closeItemModal();
-                    renderAll();
-                    showToast(
-                        editId
-                            ? `Perubahan barang ${code} - ${name} berhasil disimpan.`
-                            : `Barang baru ${code} - ${name} berhasil ditambahkan.`,
-                        'success'
-                    );
                 }
             });
         }
@@ -1152,11 +1418,16 @@
             openDeleteConfirmModal({
                 title: 'Hapus Barang Gd.D',
                 message: `Apakah Anda yakin ingin menghapus ${target.code} - ${target.name}?`,
-                onConfirm: () => {
-                    state.items = state.items.filter((it) => it.id !== itemId);
-                    saveState();
-                    renderAll();
-                    showToast(`Barang ${target.code} - ${target.name} berhasil dihapus.`, 'success');
+                onConfirm: async () => {
+                    try {
+                        state.items = state.items.filter((it) => it.id !== itemId);
+                        await deleteItemFromCloud(itemId);
+                        renderAll();
+                        showToast(`Barang ${target.code} - ${target.name} berhasil dihapus di semua device.`, 'success');
+                    } catch (err) {
+                        console.error('Gagal menghapus item dari cloud:', err);
+                        showToast('Gagal menghapus barang dari server.', 'error');
+                    }
                 }
             });
         }
@@ -1213,7 +1484,7 @@
             infoEl.textContent = `Stok saat ini: ${item.stock} ${item.unit} (Minimum: ${item.minStock} ${item.unit})`;
         }
 
-        function handleTxSubmit(event) {
+        async function handleTxSubmit(event) {
             event.preventDefault();
             const itemId = document.getElementById('tx-item-select')?.value;
             const qty = Math.max(1, parseInt(document.getElementById('tx-qty')?.value || '1', 10) || 1);
@@ -1235,8 +1506,8 @@
             const newStock = state.txMode === 'IN' ? prevStock + qty : prevStock - qty;
             item.stock = newStock;
 
-            state.transactions.push({
-                id: `tx-${Date.now()}`,
+            const txRecord = {
+                id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                 timestamp: new Date().toISOString(),
                 type: state.txMode,
                 itemId: item.id,
@@ -1249,21 +1520,28 @@
                 shift,
                 user: state.session?.name || 'Admin',
                 note
-            });
+            };
 
-            saveState();
-            renderAll();
-            const qtyInput = document.getElementById('tx-qty');
-            const noteInput = document.getElementById('tx-note');
-            if (qtyInput) qtyInput.value = '1';
-            if (noteInput) noteInput.value = '';
+            state.transactions.push(txRecord);
 
-            const labelMode = state.txMode === 'IN' ? 'Tambah Stok (IN)' : 'Ambil Stok (OUT)';
-            showToast(
-                `Transaksi ${labelMode} berhasil! ${item.code} (${qty} ${item.unit}) • ${shift} • Stok: ${newStock} ${item.unit}.`,
-                'success',
-                3400
-            );
+            try {
+                await saveTransactionToCloud(txRecord, item);
+                renderAll();
+                const qtyInput = document.getElementById('tx-qty');
+                const noteInput = document.getElementById('tx-note');
+                if (qtyInput) qtyInput.value = '1';
+                if (noteInput) noteInput.value = '';
+
+                const labelMode = state.txMode === 'IN' ? 'Tambah Stok (IN)' : 'Ambil Stok (OUT)';
+                showToast(
+                    `Transaksi ${labelMode} berhasil & tersinkronisasi! ${item.code} (${qty} ${item.unit}) • Stok: ${newStock} ${item.unit}.`,
+                    'success',
+                    3400
+                );
+            } catch (err) {
+                console.error('Gagal menyimpan transaksi ke cloud:', err);
+                showToast('Gagal menyimpan transaksi ke server.', 'error');
+            }
         }
 
         async function startCameraScanner() {
@@ -1377,7 +1655,7 @@
             }
 
             const reader = new FileReader();
-            reader.onload = (e) => {
+            reader.onload = async (e) => {
                 try {
                     const data = new Uint8Array(e.target.result);
                     const workbook = XLSX.read(data, { type: 'array' });
@@ -1390,7 +1668,7 @@
                         return;
                     }
 
-                    let importedCount = 0;
+                    const updatedItemsBatch = [];
                     rows.forEach((row, idx) => {
                         const code = String(row.Kode || row.kode || row.Code || '').trim().toUpperCase() || `GDD-${String(state.items.length + idx + 1).padStart(3, '0')}`;
                         const name = String(row.Nama || row.nama || row.Name || '').trim();
@@ -1406,31 +1684,37 @@
                             existing.unit = unit;
                             existing.stock = stock;
                             existing.minStock = minStock;
+                            updatedItemsBatch.push({ ...existing });
                         } else {
-                            state.items.push({
+                            const newItem = {
                                 id: code,
                                 code,
                                 name,
                                 unit,
                                 stock,
                                 minStock
-                            });
+                            };
+                            state.items.push(newItem);
+                            updatedItemsBatch.push(newItem);
                         }
-                        importedCount += 1;
                     });
 
-                    if (importedCount === 0) {
+                    if (updatedItemsBatch.length === 0) {
                         showToast('Tidak ada baris valid dengan kolom Nama.', 'warning');
                         return;
                     }
 
-                    saveState();
+                    await saveBatchItemsToCloud(updatedItemsBatch);
                     closeImportModal();
                     renderAll();
-                    showToast(`Import data Excel berhasil! ${importedCount} item diproses.`, 'success', 3400);
+                    showToast(
+                        `Import Excel berhasil! ${updatedItemsBatch.length} item otomatis terupdate di semua device.`,
+                        'success',
+                        3600
+                    );
                 } catch (err) {
                     console.error('Gagal memproses file Excel:', err);
-                    showToast('Gagal membaca file Excel. Pastikan format file valid.', 'error');
+                    showToast('Gagal membaca atau menyinkronkan file Excel.', 'error');
                 }
             };
             reader.readAsArrayBuffer(file);
@@ -1729,18 +2013,24 @@
             openYesNoConfirmModal({
                 title: 'Tambah Akun Baru',
                 message: `Tambahkan akun ${name} (${email}) sebagai ${role === 'KEY_ADMIN' ? 'Key Admin' : 'Admin Biasa'}?`,
-                onConfirm: () => {
-                    state.accounts.push({
-                        id: `acc-${Date.now()}`,
-                        name,
-                        email,
-                        password,
-                        role
-                    });
-                    saveState();
-                    document.getElementById('add-account-form')?.reset();
-                    renderAccountList();
-                    showToast(`Akun ${name} berhasil ditambahkan.`, 'success');
+                onConfirm: async () => {
+                    try {
+                        const newAcc = {
+                            id: `acc-${Date.now()}`,
+                            name,
+                            email,
+                            password,
+                            role
+                        };
+                        state.accounts.push(newAcc);
+                        await saveAccountToCloud(newAcc);
+                        document.getElementById('add-account-form')?.reset();
+                        renderAccountList();
+                        showToast(`Akun ${name} berhasil ditambahkan dan dapat dipakai di semua device.`, 'success');
+                    } catch (err) {
+                        console.error('Gagal menambah akun ke cloud:', err);
+                        showToast('Gagal menyimpan akun baru ke server.', 'error');
+                    }
                 }
             });
         }
@@ -1783,26 +2073,31 @@
             openYesNoConfirmModal({
                 title: 'Simpan Perubahan Akun',
                 message: `Simpan perubahan data akun untuk ${name} (${email})?`,
-                onConfirm: () => {
-                    const target = state.accounts.find((acc) => acc.id === accId);
-                    if (target) {
-                        target.name = name;
-                        target.email = email;
-                        target.role = role;
-                        if (newPassword) {
-                            target.password = newPassword;
+                onConfirm: async () => {
+                    try {
+                        const target = state.accounts.find((acc) => acc.id === accId);
+                        if (target) {
+                            target.name = name;
+                            target.email = email;
+                            target.role = role;
+                            if (newPassword) {
+                                target.password = newPassword;
+                            }
+                            if (state.session && state.session.id === target.id) {
+                                state.session.name = target.name;
+                                state.session.email = target.email;
+                                state.session.role = target.role;
+                            }
+                            await saveAccountToCloud(target);
                         }
-                        if (state.session && state.session.id === target.id) {
-                            state.session.name = target.name;
-                            state.session.email = target.email;
-                            state.session.role = target.role;
-                        }
+                        closeEditAccountModal();
+                        renderAccountList();
+                        applyRolePermissions();
+                        showToast(`Perubahan akun ${name} berhasil disimpan ke semua device.`, 'success');
+                    } catch (err) {
+                        console.error('Gagal menyimpan perubahan akun:', err);
+                        showToast('Gagal menyimpan perubahan akun ke server.', 'error');
                     }
-                    saveState();
-                    closeEditAccountModal();
-                    renderAccountList();
-                    applyRolePermissions();
-                    showToast(`Perubahan akun ${name} berhasil disimpan.`, 'success');
                 }
             });
         }
@@ -1814,11 +2109,16 @@
             openDeleteConfirmModal({
                 title: 'Hapus Akun Admin',
                 message: `Apakah Anda yakin ingin menghapus akun ${target.name} (${target.email})?`,
-                onConfirm: () => {
-                    state.accounts = state.accounts.filter((acc) => acc.id !== accId);
-                    saveState();
-                    renderAccountList();
-                    showToast(`Akun ${target.name} berhasil dihapus.`, 'success');
+                onConfirm: async () => {
+                    try {
+                        state.accounts = state.accounts.filter((acc) => acc.id !== accId);
+                        await deleteAccountFromCloud(accId);
+                        renderAccountList();
+                        showToast(`Akun ${target.name} berhasil dihapus di semua device.`, 'success');
+                    } catch (err) {
+                        console.error('Gagal menghapus akun dari cloud:', err);
+                        showToast('Gagal menghapus akun dari server.', 'error');
+                    }
                 }
             });
         }
@@ -1836,50 +2136,6 @@
             renderHistoryList();
         }
 
-        function syncFromExternalStorage(changedKey = null) {
-            const prevSessionStr = state.session ? JSON.stringify(state.session) : '';
-            loadState();
-            const nextSessionStr = state.session ? JSON.stringify(state.session) : '';
-
-            if (state.session && state.session.email) {
-                const authHidden = document.getElementById('auth-screen')?.classList.contains('hidden');
-                if (!authHidden || prevSessionStr !== nextSessionStr) {
-                    showAppShell();
-                } else {
-                    applyRolePermissions();
-                    renderAll();
-                }
-                if (changedKey === STORAGE_KEYS.ITEMS || changedKey === STORAGE_KEYS.TRANSACTIONS) {
-                    showToast('Data stok Gd.D tersinkronisasi secara real-time.', 'info', 2200);
-                }
-            } else {
-                const appVisible = !document.getElementById('app-shell')?.classList.contains('hidden');
-                if (appVisible) {
-                    showAuthScreen();
-                }
-            }
-        }
-
-        function setupSyncListeners() {
-            window.addEventListener('storage', (event) => {
-                if (!event || !event.key || Object.values(STORAGE_KEYS).includes(event.key)) {
-                    syncFromExternalStorage(event?.key || null);
-                }
-            });
-
-            document.addEventListener('visibilitychange', () => {
-                if (!document.hidden && state.session && state.session.email) {
-                    syncFromExternalStorage(null);
-                }
-            });
-
-            window.addEventListener('pageshow', () => {
-                if (state.session && state.session.email) {
-                    syncFromExternalStorage(null);
-                }
-            });
-        }
-
         function createAppIconDataUrl(size = 192) {
             try {
                 const canvas = document.createElement('canvas');
@@ -1888,7 +2144,6 @@
                 const ctx = canvas.getContext('2d');
                 if (!ctx) return '';
 
-                const pad = Math.round(size * 0.08);
                 const radius = Math.round(size * 0.22);
                 ctx.fillStyle = '#2563eb';
                 ctx.beginPath();
@@ -1930,12 +2185,8 @@
                 const manifestLink = document.getElementById('pwa-manifest-link');
                 if (manifestLink && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
                     const icons = [];
-                    if (icon192) {
-                        icons.push({ src: icon192, sizes: '192x192', type: 'image/png' });
-                    }
-                    if (icon512) {
-                        icons.push({ src: icon512, sizes: '512x512', type: 'image/png' });
-                    }
+                    if (icon192) icons.push({ src: icon192, sizes: '192x192', type: 'image/png' });
+                    if (icon512) icons.push({ src: icon512, sizes: '512x512', type: 'image/png' });
 
                     const manifestData = {
                         name: 'Monitoring Stock Gd.D',
@@ -1955,21 +2206,60 @@
             }
         }
 
-        function initApp() {
+        // Ekspos fungsi ke window agar atribut inline onclick / onsubmit di HTML tetap berjalan dengan modul ES
+        Object.assign(window, {
+            handleLogin,
+            handleLogout,
+            togglePasswordVisibility,
+            switchTab,
+            toggleLowStockFilter,
+            renderStockList,
+            openItemModal,
+            closeItemModal,
+            handleItemFormSubmit,
+            deleteItemById,
+            setTxMode,
+            updateSelectedItemPreview,
+            handleTxSubmit,
+            startCameraScanner,
+            stopCameraScanner,
+            openImportModal,
+            closeImportModal,
+            processExcelImport,
+            openQrModal,
+            closeQrModal,
+            downloadQrLabelImage,
+            toggleCustomDateInput,
+            renderHistoryList,
+            exportHistoryToExcel,
+            openAccountModal,
+            closeAccountModal,
+            handleAddAccount,
+            openEditAccountModal,
+            closeEditAccountModal,
+            handleSaveEditedAccount,
+            deleteAccountById,
+            closeDeleteConfirmModal,
+            executeConfirmedDelete
+        });
+
+        async function initApp() {
             const yesBtn = document.getElementById('btn-confirm-yes');
             const noBtn = document.getElementById('btn-confirm-no');
             if (yesBtn) yesBtn.onclick = executeYesNoConfirm;
             if (noBtn) noBtn.onclick = closeYesNoConfirmModal;
 
             setupPwaSupport();
-            setupSyncListeners();
-            loadState();
+            loadLocalFallbackState();
             refreshIcons();
+
             if (state.session && state.session.email) {
                 showAppShell();
             } else {
                 showAuthScreen();
             }
+
+            await initCloudSync();
         }
 
         if (document.readyState === 'loading') {
