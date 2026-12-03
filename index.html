@@ -134,13 +134,6 @@
                         <span id="current-user-role-badge" class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-blue-100 text-blue-700">KEY ADMIN</span>
                     </div>
 
-                    <button id="btn-install-pwa" type="button" onclick="triggerInstallApp()" title="Instal Aplikasi ke HP / Desktop"
-                        class="px-2.5 sm:px-3 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
-                        <i data-lucide="download" class="w-4 h-4"></i>
-                        <span>Instal</span>
-                        <span class="hidden md:inline">Aplikasi</span>
-                    </button>
-
                     <button id="btn-manage-users" type="button" onclick="openAccountModal()" title="Kelola Akun Key Admin & Admin Biasa"
                         class="w-10 h-10 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 flex items-center justify-center transition">
                         <i data-lucide="users" class="w-5 h-5"></i>
@@ -618,6 +611,7 @@
             getFirestore,
             doc,
             getDoc,
+            getDocs,
             setDoc,
             updateDoc,
             deleteDoc,
@@ -907,10 +901,10 @@
             const cloudItems = [];
             snapshot.forEach((docSnap) => {
                 const data = docSnap.data();
-                if (data && data.code) {
+                if (data && (data.code || docSnap.id)) {
                     cloudItems.push({
                         id: docSnap.id,
-                        code: String(data.code),
+                        code: String(data.code || docSnap.id),
                         name: String(data.name || ''),
                         unit: String(data.unit || 'pcs'),
                         stock: Number(data.stock) || 0,
@@ -930,7 +924,21 @@
             snapshot.forEach((docSnap) => {
                 const data = docSnap.data();
                 if (data) {
-                    cloudTx.push({ id: docSnap.id, ...data });
+                    cloudTx.push({
+                        id: docSnap.id,
+                        timestamp: String(data.timestamp || new Date().toISOString()),
+                        type: String(data.type || 'IN'),
+                        itemId: String(data.itemId || ''),
+                        itemCode: String(data.itemCode || ''),
+                        itemName: String(data.itemName || ''),
+                        qty: Number(data.qty) || 0,
+                        unit: String(data.unit || 'pcs'),
+                        prevStock: Number(data.prevStock) || 0,
+                        newStock: Number(data.newStock) || 0,
+                        shift: String(data.shift || 'Dayshift'),
+                        user: String(data.user || 'Admin'),
+                        note: String(data.note || '')
+                    });
                 }
             });
             cloudTx.sort((a, b) => new Date(a.timestamp || 0) - new Date(b.timestamp || 0));
@@ -942,7 +950,6 @@
         async function fetchCloudStateNow() {
             if (!db || !cloudUser) return;
             try {
-                const { getDocs } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
                 const [itemsSnap, txSnap] = await Promise.all([
                     getDocs(getPublicCollectionRef('gdd_items')),
                     getDocs(getPublicCollectionRef('gdd_transactions'))
@@ -983,6 +990,7 @@
             // 1. Listener Real-Time Stok Barang Gd.D (otomatis update semua device)
             unsubItems = onSnapshot(
                 getPublicCollectionRef('gdd_items'),
+                { includeMetadataChanges: true },
                 (snapshot) => {
                     applyCloudItemsSnapshot(snapshot);
                     updateRealtimeBadge(true, 'Cloud Live');
@@ -996,6 +1004,7 @@
             // 2. Listener Real-Time Riwayat Transaksi IN/OUT (otomatis muncul di semua device)
             unsubTransactions = onSnapshot(
                 getPublicCollectionRef('gdd_transactions'),
+                { includeMetadataChanges: true },
                 (snapshot) => {
                     applyCloudTransactionsSnapshot(snapshot);
                     updateRealtimeBadge(true, 'Cloud Live');
@@ -1013,7 +1022,13 @@
                     snapshot.forEach((docSnap) => {
                         const data = docSnap.data();
                         if (data && data.email) {
-                            cloudAccounts.push({ id: docSnap.id, ...data });
+                            cloudAccounts.push({
+                                id: docSnap.id,
+                                name: String(data.name || 'Admin'),
+                                email: String(data.email),
+                                password: String(data.password || 'password123'),
+                                role: data.role === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN'
+                            });
                         }
                     });
                     if (cloudAccounts.length > 0) {
@@ -1148,41 +1163,41 @@
                 throw new Error('Koneksi cloud belum siap.');
             }
 
-            const batch = writeBatch(db);
             const txDocRef = getPublicDocRef('gdd_transactions', txRecord.id);
             const itemDocRef = getPublicDocRef('gdd_items', updatedItem.id);
 
-            batch.set(txDocRef, {
-                id: String(txRecord.id),
-                timestamp: String(txRecord.timestamp),
-                type: String(txRecord.type),
-                itemId: String(txRecord.itemId),
-                itemCode: String(txRecord.itemCode),
-                itemName: String(txRecord.itemName),
-                qty: Number(txRecord.qty) || 0,
-                unit: String(txRecord.unit || 'pcs'),
-                prevStock: Number(txRecord.prevStock) || 0,
-                newStock: Number(txRecord.newStock) || 0,
-                shift: String(txRecord.shift || 'Dayshift'),
-                user: String(txRecord.user || 'Admin'),
-                note: String(txRecord.note || '')
-            });
+            await Promise.all([
+                setDoc(txDocRef, {
+                    id: String(txRecord.id),
+                    timestamp: String(txRecord.timestamp),
+                    type: String(txRecord.type),
+                    itemId: String(txRecord.itemId),
+                    itemCode: String(txRecord.itemCode),
+                    itemName: String(txRecord.itemName),
+                    qty: Number(txRecord.qty) || 0,
+                    unit: String(txRecord.unit || 'pcs'),
+                    prevStock: Number(txRecord.prevStock) || 0,
+                    newStock: Number(txRecord.newStock) || 0,
+                    shift: String(txRecord.shift || 'Dayshift'),
+                    user: String(txRecord.user || 'Admin'),
+                    note: String(txRecord.note || '')
+                }),
+                setDoc(
+                    itemDocRef,
+                    {
+                        id: String(updatedItem.id),
+                        code: String(updatedItem.code),
+                        name: String(updatedItem.name),
+                        unit: String(updatedItem.unit || 'pcs'),
+                        stock: Number(updatedItem.stock) || 0,
+                        minStock: Number(updatedItem.minStock) || 0,
+                        updatedAt: new Date().toISOString()
+                    },
+                    { merge: true }
+                )
+            ]);
 
-            batch.set(
-                itemDocRef,
-                {
-                    id: String(updatedItem.id),
-                    code: String(updatedItem.code),
-                    name: String(updatedItem.name),
-                    unit: String(updatedItem.unit || 'pcs'),
-                    stock: Number(updatedItem.stock) || 0,
-                    minStock: Number(updatedItem.minStock) || 0,
-                    updatedAt: new Date().toISOString()
-                },
-                { merge: true }
-            );
-
-            await batch.commit();
+            await fetchCloudStateNow();
         }
 
         async function saveAccountToCloud(accountObj) {
@@ -1341,6 +1356,7 @@
 
             if (tabName === 'history') {
                 renderHistoryList();
+                fetchCloudStateNow();
             }
 
             refreshIcons();
