@@ -97,6 +97,15 @@
                     Masuk ke Dashboard
                 </button>
             </form>
+
+            <div class="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+                <p class="text-[11px] font-medium text-slate-500">Tempelkan ke layar utama HP / Desktop</p>
+                <button type="button" onclick="triggerInstallApp()"
+                    class="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition">
+                    <i data-lucide="smartphone" class="w-4 h-4"></i>
+                    <span>Instal Aplikasi</span>
+                </button>
+            </div>
         </div>
     </div>
 
@@ -126,9 +135,10 @@
                     </div>
 
                     <button id="btn-install-pwa" type="button" onclick="triggerInstallApp()" title="Instal Aplikasi ke HP / Desktop"
-                        class="px-3 h-10 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
-                        <i data-lucide="smartphone" class="w-4 h-4"></i>
-                        <span class="hidden sm:inline">Instal Aplikasi</span>
+                        class="px-2.5 sm:px-3 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        <span>Instal</span>
+                        <span class="hidden md:inline">Aplikasi</span>
                     </button>
 
                     <button id="btn-manage-users" type="button" onclick="openAccountModal()" title="Kelola Akun Key Admin & Admin Biasa"
@@ -2298,6 +2308,17 @@
 
                     const blob = new Blob([JSON.stringify(manifestData)], { type: 'application/manifest+json' });
                     manifestLink.href = URL.createObjectURL(blob);
+                }
+
+                if ('serviceWorker' in navigator && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+                    const swCode = `
+                        self.addEventListener('install', (event) => self.skipWaiting());
+                        self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+                        self.addEventListener('fetch', () => {});
+                    `;
+                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(() => {});
                 }
             } catch (err) {
                 console.warn('Gagal menginisialisasi manifest PWA:', err);
