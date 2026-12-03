@@ -673,6 +673,8 @@
         let unsubItems = null;
         let unsubTransactions = null;
         let unsubAccounts = null;
+        let cloudSyncIntervalId = null;
+        let cloudInitPromise = null;
         let deferredInstallPrompt = null;
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'monitoring-stock-gdd';
 
@@ -901,6 +903,58 @@
             return doc(db, 'artifacts', appId, 'public', 'data', collectionName, String(docId));
         }
 
+        function applyCloudItemsSnapshot(snapshot) {
+            const cloudItems = [];
+            snapshot.forEach((docSnap) => {
+                const data = docSnap.data();
+                if (data && data.code) {
+                    cloudItems.push({
+                        id: docSnap.id,
+                        code: String(data.code),
+                        name: String(data.name || ''),
+                        unit: String(data.unit || 'pcs'),
+                        stock: Number(data.stock) || 0,
+                        minStock: Number(data.minStock) || 0
+                    });
+                }
+            });
+            cloudItems.sort((a, b) => String(a.code).localeCompare(String(b.code)));
+            state.items = cloudItems;
+            cacheStateLocally();
+            renderStockList();
+            renderTxItemOptions();
+        }
+
+        function applyCloudTransactionsSnapshot(snapshot) {
+            const cloudTx = [];
+            snapshot.forEach((docSnap) => {
+                const data = docSnap.data();
+                if (data) {
+                    cloudTx.push({ id: docSnap.id, ...data });
+                }
+            });
+            cloudTx.sort((a, b) => new Date(a.timestamp || 0) - new Date(b.timestamp || 0));
+            state.transactions = cloudTx;
+            cacheStateLocally();
+            renderHistoryList();
+        }
+
+        async function fetchCloudStateNow() {
+            if (!db || !cloudUser) return;
+            try {
+                const { getDocs } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+                const [itemsSnap, txSnap] = await Promise.all([
+                    getDocs(getPublicCollectionRef('gdd_items')),
+                    getDocs(getPublicCollectionRef('gdd_transactions'))
+                ]);
+                applyCloudItemsSnapshot(itemsSnap);
+                applyCloudTransactionsSnapshot(txSnap);
+                updateRealtimeBadge(true, 'Cloud Live');
+            } catch (err) {
+                console.warn('Gagal menarik data terbaru dari cloud:', err);
+            }
+        }
+
         async function seedDefaultCloudDataIfNeeded() {
             if (!db || !cloudUser) return;
             const metaRef = getPublicDocRef('gdd_meta', 'initialized');
@@ -924,30 +978,14 @@
             if (unsubItems) unsubItems();
             if (unsubTransactions) unsubTransactions();
             if (unsubAccounts) unsubAccounts();
+            if (cloudSyncIntervalId) clearInterval(cloudSyncIntervalId);
 
             // 1. Listener Real-Time Stok Barang Gd.D (otomatis update semua device)
             unsubItems = onSnapshot(
                 getPublicCollectionRef('gdd_items'),
                 (snapshot) => {
-                    const cloudItems = [];
-                    snapshot.forEach((docSnap) => {
-                        const data = docSnap.data();
-                        if (data && data.code) {
-                            cloudItems.push({
-                                id: docSnap.id,
-                                code: String(data.code),
-                                name: String(data.name || ''),
-                                unit: String(data.unit || 'pcs'),
-                                stock: Number(data.stock) || 0,
-                                minStock: Number(data.minStock) || 0
-                            });
-                        }
-                    });
-                    cloudItems.sort((a, b) => String(a.code).localeCompare(String(b.code)));
-                    state.items = cloudItems;
-                    cacheStateLocally();
-                    renderStockList();
-                    renderTxItemOptions();
+                    applyCloudItemsSnapshot(snapshot);
+                    updateRealtimeBadge(true, 'Cloud Live');
                 },
                 (err) => {
                     console.error('Error sinkronisasi item stok:', err);
@@ -959,17 +997,8 @@
             unsubTransactions = onSnapshot(
                 getPublicCollectionRef('gdd_transactions'),
                 (snapshot) => {
-                    const cloudTx = [];
-                    snapshot.forEach((docSnap) => {
-                        const data = docSnap.data();
-                        if (data) {
-                            cloudTx.push({ id: docSnap.id, ...data });
-                        }
-                    });
-                    cloudTx.sort((a, b) => new Date(a.timestamp || 0) - new Date(b.timestamp || 0));
-                    state.transactions = cloudTx;
-                    cacheStateLocally();
-                    renderHistoryList();
+                    applyCloudTransactionsSnapshot(snapshot);
+                    updateRealtimeBadge(true, 'Cloud Live');
                 },
                 (err) => {
                     console.error('Error sinkronisasi riwayat transaksi:', err);
@@ -1007,42 +1036,66 @@
                     console.error('Error sinkronisasi akun:', err);
                 }
             );
+
+            // Cadangan sinkronisasi berkala setiap 4 detik jika koneksi WebSocket terhambat jaringan
+            cloudSyncIntervalId = setInterval(() => {
+                if (document.visibilityState === 'visible') {
+                    fetchCloudStateNow();
+                }
+            }, 4000);
         }
 
         async function initCloudSync() {
-            try {
-                if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+            if (cloudInitPromise) return cloudInitPromise;
+            cloudInitPromise = (async () => {
+                try {
+                    if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+                        updateRealtimeBadge(false, 'Mode Lokal');
+                        return false;
+                    }
+                    const firebaseConfig = JSON.parse(__firebase_config);
+                    const app = initializeApp(firebaseConfig);
+                    auth = getAuth(app);
+                    db = getFirestore(app);
+
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                        cloudUser = cred.user;
+                    } else {
+                        const cred = await signInAnonymously(auth);
+                        cloudUser = cred.user;
+                    }
+
+                    if (!cloudUser) return false;
+                    await seedDefaultCloudDataIfNeeded();
+                    attachRealtimeCloudListeners();
+                    await fetchCloudStateNow();
+                    cloudReady = true;
+                    updateRealtimeBadge(true, 'Cloud Live');
+                    return true;
+                } catch (err) {
+                    console.error('Gagal menginisialisasi Cloud Real-Time Sync:', err);
+                    cloudReady = false;
                     updateRealtimeBadge(false, 'Mode Lokal');
-                    return;
+                    return false;
+                } finally {
+                    cloudInitPromise = null;
                 }
-                const firebaseConfig = JSON.parse(__firebase_config);
-                const app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
-                db = getFirestore(app);
+            })();
+            return cloudInitPromise;
+        }
 
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
-                    cloudUser = cred.user;
-                } else {
-                    const cred = await signInAnonymously(auth);
-                    cloudUser = cred.user;
-                }
-
-                if (!cloudUser) return;
-                await seedDefaultCloudDataIfNeeded();
-                attachRealtimeCloudListeners();
-                cloudReady = true;
-                updateRealtimeBadge(true, 'Cloud Live');
-            } catch (err) {
-                console.error('Gagal menginisialisasi Cloud Real-Time Sync:', err);
-                cloudReady = false;
-                updateRealtimeBadge(false, 'Mode Lokal');
-            }
+        async function ensureCloudReady() {
+            if (db && cloudUser) return true;
+            return await initCloudSync();
         }
 
         async function saveItemToCloud(item) {
             cacheStateLocally();
-            if (!db || !cloudUser) return;
+            const ready = await ensureCloudReady();
+            if (!ready || !db || !cloudUser) {
+                throw new Error('Koneksi cloud belum siap.');
+            }
             await setDoc(getPublicDocRef('gdd_items', item.id), {
                 id: item.id,
                 code: item.code,
@@ -1056,13 +1109,19 @@
 
         async function deleteItemFromCloud(itemId) {
             cacheStateLocally();
-            if (!db || !cloudUser) return;
+            const ready = await ensureCloudReady();
+            if (!ready || !db || !cloudUser) {
+                throw new Error('Koneksi cloud belum siap.');
+            }
             await deleteDoc(getPublicDocRef('gdd_items', itemId));
         }
 
         async function saveBatchItemsToCloud(itemsList) {
             cacheStateLocally();
-            if (!db || !cloudUser || !Array.isArray(itemsList) || itemsList.length === 0) return;
+            const ready = await ensureCloudReady();
+            if (!ready || !db || !cloudUser || !Array.isArray(itemsList) || itemsList.length === 0) {
+                throw new Error('Koneksi cloud belum siap.');
+            }
             const chunkSize = 400;
             for (let i = 0; i < itemsList.length; i += chunkSize) {
                 const batch = writeBatch(db);
@@ -1084,12 +1143,16 @@
 
         async function saveTransactionToCloud(txRecord, updatedItem) {
             cacheStateLocally();
-            if (!db || !cloudUser) return;
+            const ready = await ensureCloudReady();
+            if (!ready || !db || !cloudUser) {
+                throw new Error('Koneksi cloud belum siap.');
+            }
 
+            const batch = writeBatch(db);
             const txDocRef = getPublicDocRef('gdd_transactions', txRecord.id);
             const itemDocRef = getPublicDocRef('gdd_items', updatedItem.id);
 
-            await setDoc(txDocRef, {
+            batch.set(txDocRef, {
                 id: String(txRecord.id),
                 timestamp: String(txRecord.timestamp),
                 type: String(txRecord.type),
@@ -1105,7 +1168,7 @@
                 note: String(txRecord.note || '')
             });
 
-            await setDoc(
+            batch.set(
                 itemDocRef,
                 {
                     id: String(updatedItem.id),
@@ -1118,17 +1181,25 @@
                 },
                 { merge: true }
             );
+
+            await batch.commit();
         }
 
         async function saveAccountToCloud(accountObj) {
             cacheStateLocally();
-            if (!db || !cloudUser) return;
+            const ready = await ensureCloudReady();
+            if (!ready || !db || !cloudUser) {
+                throw new Error('Koneksi cloud belum siap.');
+            }
             await setDoc(getPublicDocRef('gdd_accounts', accountObj.id), accountObj);
         }
 
         async function deleteAccountFromCloud(accountId) {
             cacheStateLocally();
-            if (!db || !cloudUser) return;
+            const ready = await ensureCloudReady();
+            if (!ready || !db || !cloudUser) {
+                throw new Error('Koneksi cloud belum siap.');
+            }
             await deleteDoc(getPublicDocRef('gdd_accounts', accountId));
         }
 
