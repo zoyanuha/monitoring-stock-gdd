@@ -810,8 +810,8 @@
         const SESSION_KEY = 'gdd_stock_session_v1';
         const CLOUD_CONFIG_STORAGE_KEY = 'gdd_custom_cloud_config_v1';
         const CLOUD_RELAY_ENDPOINTS = [
-            'https://kvdb.io/GDD_Stock_Gedung_D_Sync_v1',
-            'https://api.keyvalue.xyz/1/GDD_Stock_Gedung_D_Sync_v1'
+            'https://api.restful-api.dev/objects',
+            'https://api.jsonbin.io/v3/b'
         ];
         const CLOUD_COLLECTIONS = {
             items: 'gdd_items',
@@ -1010,6 +1010,7 @@
         let lastRemoteSyncSignature = '';
         let isPullingRemoteState = false;
         let lastRulesToastAt = 0;
+        let remoteObjectIds = {};
 
         function computeStateSignature(snapshotObj = state) {
             try {
@@ -1017,7 +1018,14 @@
                 const transactions = Array.isArray(snapshotObj?.transactions) ? snapshotObj.transactions : [];
                 const accounts = Array.isArray(snapshotObj?.accounts) ? snapshotObj.accounts : [];
                 return JSON.stringify({
-                    items: items.map((i) => ({ id: i.id, code: i.code, name: i.name, unit: i.unit, stock: Number(i.stock) || 0, minStock: Number(i.minStock) || 0 })),
+                    items: items.map((i) => ({
+                        id: i.id,
+                        code: i.code,
+                        name: i.name,
+                        unit: i.unit,
+                        stock: Number(i.stock) || 0,
+                        minStock: Number(i.minStock) || 0
+                    })),
                     txCount: transactions.length,
                     latestTxId: transactions[0]?.id || '',
                     accCount: accounts.length
@@ -1036,34 +1044,141 @@
             appId: '1:198840924382:web:6a9bc6fb1b3e317044aa4f'
         };
 
-        function getRelayRoomUrl(roomId = getActiveRoomId(), baseEndpoint = CLOUD_RELAY_ENDPOINTS[0]) {
-            const safeRoom = encodeURIComponent(String(roomId || 'gdd_stock_gedung_d_room_v1').trim());
-            const cleanBase = String(baseEndpoint || CLOUD_RELAY_ENDPOINTS[0]).replace(/\/+$/, '');
-            return `${cleanBase}/room_${safeRoom}.json`;
+        function getRoomObjectKey(roomId = getActiveRoomId()) {
+            const cleanRoom = String(roomId || 'gdd_stock_gedung_d_room_v1').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+            return `gdd_room_${cleanRoom}`;
+        }
+
+        function getSavedRemoteObjectId(roomId = getActiveRoomId()) {
+            const roomKey = getRoomObjectKey(roomId);
+            if (remoteObjectIds[roomKey]) return remoteObjectIds[roomKey];
+            const stored = safeReadStorage(`gdd_remote_obj_id_${roomKey}`);
+            if (stored) {
+                remoteObjectIds[roomKey] = stored;
+                return stored;
+            }
+            return '';
+        }
+
+        function setSavedRemoteObjectId(roomId, objId) {
+            if (!objId) return;
+            const roomKey = getRoomObjectKey(roomId);
+            remoteObjectIds[roomKey] = String(objId);
+            safeWriteStorage(`gdd_remote_obj_id_${roomKey}`, String(objId));
+        }
+
+        async function findOrPushRestfulApiSnapshot(roomId, payload) {
+            const baseUrl = 'https://api.restful-api.dev/objects';
+            const roomKey = getRoomObjectKey(roomId);
+            let targetId = getSavedRemoteObjectId(roomId);
+
+            // Jika belum punya objectId lokal, cari objek yang sudah dibuat perangkat lain dengan nama roomKey
+            if (!targetId) {
+                try {
+                    const listRes = await fetch(baseUrl, { method: 'GET', cache: 'no-store' });
+                    if (listRes.ok) {
+                        const listData = await listRes.json();
+                        if (Array.isArray(listData)) {
+                            const matched = listData
+                                .filter((entry) => entry && entry.name === roomKey && entry.data && Array.isArray(entry.data.items))
+                                .sort((a, b) => (Number(b.data?.updatedAt) || 0) - (Number(a.data?.updatedAt) || 0))[0];
+                            if (matched && matched.id) {
+                                targetId = String(matched.id);
+                                setSavedRemoteObjectId(roomId, targetId);
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            // Jika sudah ada objectId, update via PUT; jika belum ada, buat via POST
+            if (targetId) {
+                const putRes = await fetch(`${baseUrl}/${encodeURIComponent(targetId)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        name: roomKey,
+                        data: payload
+                    }),
+                    keepalive: true
+                });
+                if (putRes.ok) return true;
+            }
+
+            const postRes = await fetch(baseUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: roomKey,
+                    data: payload
+                }),
+                keepalive: true
+            });
+
+            if (postRes.ok) {
+                const created = await postRes.json().catch(() => null);
+                if (created && created.id) {
+                    setSavedRemoteObjectId(roomId, created.id);
+                }
+                return true;
+            }
+            return false;
+        }
+
+        async function pullRestfulApiSnapshot(roomId) {
+            const baseUrl = 'https://api.restful-api.dev/objects';
+            const roomKey = getRoomObjectKey(roomId);
+            const savedId = getSavedRemoteObjectId(roomId);
+
+            if (savedId) {
+                try {
+                    const res = await fetch(`${baseUrl}/${encodeURIComponent(savedId)}?_t=${Date.now()}`, {
+                        method: 'GET',
+                        cache: 'no-store'
+                    });
+                    if (res.ok) {
+                        const item = await res.json();
+                        if (item && item.data && Array.isArray(item.data.items)) {
+                            return item.data;
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            try {
+                const listRes = await fetch(`${baseUrl}?_t=${Date.now()}`, {
+                    method: 'GET',
+                    cache: 'no-store'
+                });
+                if (!listRes.ok) return null;
+                const listData = await listRes.json();
+                if (!Array.isArray(listData)) return null;
+
+                const matched = listData
+                    .filter((entry) => entry && entry.name === roomKey && entry.data && Array.isArray(entry.data.items))
+                    .sort((a, b) => (Number(b.data?.updatedAt) || 0) - (Number(a.data?.updatedAt) || 0))[0];
+
+                if (matched && matched.id && matched.data) {
+                    setSavedRemoteObjectId(roomId, matched.id);
+                    return matched.data;
+                }
+            } catch (_) {}
+
+            return null;
         }
 
         async function pushSnapshotToCrossDeviceCloud(snapshotObj = state) {
             try {
+                const activeRoom = getActiveRoomId();
                 const payload = {
-                    roomId: getActiveRoomId(),
+                    roomId: activeRoom,
                     updatedAt: Date.now(),
                     items: Array.isArray(snapshotObj.items) ? snapshotObj.items : [],
                     transactions: Array.isArray(snapshotObj.transactions) ? snapshotObj.transactions : [],
                     accounts: Array.isArray(snapshotObj.accounts) ? snapshotObj.accounts : []
                 };
                 lastRemoteSyncSignature = computeStateSignature(payload);
-                const serializedPayload = JSON.stringify(payload);
-
-                await Promise.allSettled(
-                    CLOUD_RELAY_ENDPOINTS.map((endpoint) =>
-                        fetch(getRelayRoomUrl(payload.roomId, endpoint), {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: serializedPayload,
-                            keepalive: true
-                        }).catch(() => null)
-                    )
-                );
+                await findOrPushRestfulApiSnapshot(activeRoom, payload);
             } catch (_) {}
         }
 
@@ -1071,27 +1186,10 @@
             if (isPullingRemoteState) return false;
             isPullingRemoteState = true;
             try {
-                let latestRemoteData = null;
+                const activeRoom = getActiveRoomId();
+                const latestRemoteData = await pullRestfulApiSnapshot(activeRoom);
 
-                for (const endpoint of CLOUD_RELAY_ENDPOINTS) {
-                    try {
-                        const res = await fetch(`${getRelayRoomUrl(getActiveRoomId(), endpoint)}?_t=${Date.now()}`, {
-                            method: 'GET',
-                            cache: 'no-store'
-                        });
-                        if (!res.ok) continue;
-                        const data = await res.json();
-                        if (data && Array.isArray(data.items)) {
-                            const prevTs = Number(latestRemoteData?.updatedAt) || 0;
-                            const nextTs = Number(data.updatedAt) || 0;
-                            if (!latestRemoteData || nextTs >= prevTs) {
-                                latestRemoteData = data;
-                            }
-                        }
-                    } catch (_) {}
-                }
-
-                if (!latestRemoteData) {
+                if (!latestRemoteData || !Array.isArray(latestRemoteData.items)) {
                     if (forceRender && currentUser) renderActiveTab();
                     return false;
                 }
@@ -1112,6 +1210,7 @@
                             : state.transactions
                     };
                     saveState();
+                    notifyOtherTabs({ type: 'remote-sync', ts: Date.now() });
                     isSyncingFromCloud = false;
                     if (currentUser) {
                         applyRolePermissions();
