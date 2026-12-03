@@ -809,7 +809,10 @@
         const STORAGE_KEY = 'gdd_stock_system_v1';
         const SESSION_KEY = 'gdd_stock_session_v1';
         const CLOUD_CONFIG_STORAGE_KEY = 'gdd_custom_cloud_config_v1';
-        const CLOUD_RELAY_ENDPOINT = 'https://kvdb.io/GDD_Stock_Gedung_D_Sync_v1';
+        const CLOUD_RELAY_ENDPOINTS = [
+            'https://kvdb.io/GDD_Stock_Gedung_D_Sync_v1',
+            'https://api.keyvalue.xyz/1/GDD_Stock_Gedung_D_Sync_v1'
+        ];
         const CLOUD_COLLECTIONS = {
             items: 'gdd_items',
             transactions: 'gdd_transactions',
@@ -1003,6 +1006,26 @@
         let cloudUnsubscribers = [];
         let isSyncingFromCloud = false;
         let cloudPermissionDenied = false;
+        let relayTimerId = null;
+        let lastRemoteSyncSignature = '';
+        let isPullingRemoteState = false;
+        let lastRulesToastAt = 0;
+
+        function computeStateSignature(snapshotObj = state) {
+            try {
+                const items = Array.isArray(snapshotObj?.items) ? snapshotObj.items : [];
+                const transactions = Array.isArray(snapshotObj?.transactions) ? snapshotObj.transactions : [];
+                const accounts = Array.isArray(snapshotObj?.accounts) ? snapshotObj.accounts : [];
+                return JSON.stringify({
+                    items: items.map((i) => ({ id: i.id, code: i.code, name: i.name, unit: i.unit, stock: Number(i.stock) || 0, minStock: Number(i.minStock) || 0 })),
+                    txCount: transactions.length,
+                    latestTxId: transactions[0]?.id || '',
+                    accCount: accounts.length
+                });
+            } catch (_) {
+                return '';
+            }
+        }
 
         const DEFAULT_FIREBASE_CONFIG = {
             apiKey: '',
@@ -1010,33 +1033,13 @@
             projectId: 'monitoring-stock-gdd',
             storageBucket: 'monitoring-stock-gdd.firebasestorage.app',
             messagingSenderId: '198840924382',
-            appId: '1:198840924382:web:6a9bc6fb1b3e317044aa4f',
-            measurementId: 'G-7JZK8RXGZD'
+            appId: '1:198840924382:web:6a9bc6fb1b3e317044aa4f'
         };
 
-        let relayTimerId = null;
-        let lastRulesToastAt = 0;
-        let isPullingRemoteState = false;
-        let lastRemoteSyncSignature = '';
-
-        function computeStateSignature(obj) {
-            try {
-                const items = Array.isArray(obj?.items) ? obj.items : [];
-                const txs = Array.isArray(obj?.transactions) ? obj.transactions : [];
-                const accs = Array.isArray(obj?.accounts) ? obj.accounts : [];
-                return JSON.stringify({
-                    i: items.map((x) => `${x.id}:${x.code}:${x.name}:${x.unit}:${x.stock}:${x.minStock}`),
-                    t: txs.slice(0, 50).map((x) => `${x.id}:${x.type}:${x.qty}:${x.stockAfter}:${x.timestamp}`),
-                    a: accs.map((x) => `${x.id}:${x.email}:${x.role}:${x.name}`)
-                });
-            } catch (_) {
-                return String(Date.now());
-            }
-        }
-
-        function getRelayRoomUrl(roomId = getActiveRoomId()) {
+        function getRelayRoomUrl(roomId = getActiveRoomId(), baseEndpoint = CLOUD_RELAY_ENDPOINTS[0]) {
             const safeRoom = encodeURIComponent(String(roomId || 'gdd_stock_gedung_d_room_v1').trim());
-            return `${CLOUD_RELAY_ENDPOINT}/room_${safeRoom}.json`;
+            const cleanBase = String(baseEndpoint || CLOUD_RELAY_ENDPOINTS[0]).replace(/\/+$/, '');
+            return `${cleanBase}/room_${safeRoom}.json`;
         }
 
         async function pushSnapshotToCrossDeviceCloud(snapshotObj = state) {
@@ -1049,12 +1052,18 @@
                     accounts: Array.isArray(snapshotObj.accounts) ? snapshotObj.accounts : []
                 };
                 lastRemoteSyncSignature = computeStateSignature(payload);
-                await fetch(getRelayRoomUrl(payload.roomId), {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                    keepalive: true
-                }).catch(() => {});
+                const serializedPayload = JSON.stringify(payload);
+
+                await Promise.allSettled(
+                    CLOUD_RELAY_ENDPOINTS.map((endpoint) =>
+                        fetch(getRelayRoomUrl(payload.roomId, endpoint), {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: serializedPayload,
+                            keepalive: true
+                        }).catch(() => null)
+                    )
+                );
             } catch (_) {}
         }
 
@@ -1062,27 +1071,44 @@
             if (isPullingRemoteState) return false;
             isPullingRemoteState = true;
             try {
-                const res = await fetch(`${getRelayRoomUrl()}?_t=${Date.now()}`, {
-                    method: 'GET',
-                    cache: 'no-store'
-                });
-                if (!res.ok) return false;
-                const remoteData = await res.json();
-                if (!remoteData || !Array.isArray(remoteData.items)) return false;
+                let latestRemoteData = null;
 
-                const remoteSig = computeStateSignature(remoteData);
+                for (const endpoint of CLOUD_RELAY_ENDPOINTS) {
+                    try {
+                        const res = await fetch(`${getRelayRoomUrl(getActiveRoomId(), endpoint)}?_t=${Date.now()}`, {
+                            method: 'GET',
+                            cache: 'no-store'
+                        });
+                        if (!res.ok) continue;
+                        const data = await res.json();
+                        if (data && Array.isArray(data.items)) {
+                            const prevTs = Number(latestRemoteData?.updatedAt) || 0;
+                            const nextTs = Number(data.updatedAt) || 0;
+                            if (!latestRemoteData || nextTs >= prevTs) {
+                                latestRemoteData = data;
+                            }
+                        }
+                    } catch (_) {}
+                }
+
+                if (!latestRemoteData) {
+                    if (forceRender && currentUser) renderActiveTab();
+                    return false;
+                }
+
+                const remoteSig = computeStateSignature(latestRemoteData);
                 const localSig = computeStateSignature(state);
 
                 if (remoteSig !== localSig && remoteSig !== lastRemoteSyncSignature) {
                     lastRemoteSyncSignature = remoteSig;
                     isSyncingFromCloud = true;
                     state = {
-                        accounts: Array.isArray(remoteData.accounts) && remoteData.accounts.length > 0
-                            ? remoteData.accounts
+                        accounts: Array.isArray(latestRemoteData.accounts) && latestRemoteData.accounts.length > 0
+                            ? latestRemoteData.accounts
                             : state.accounts,
-                        items: remoteData.items,
-                        transactions: Array.isArray(remoteData.transactions)
-                            ? remoteData.transactions.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+                        items: latestRemoteData.items,
+                        transactions: Array.isArray(latestRemoteData.transactions)
+                            ? latestRemoteData.transactions.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
                             : state.transactions
                     };
                     saveState();
@@ -1163,7 +1189,7 @@
                     }
                     pullSnapshotFromCrossDeviceCloud(false);
                 } catch (_) {}
-            }, 2500);
+            }, 1500);
         }
 
         async function initCloudConnection(customConfig = null) {
@@ -2255,13 +2281,31 @@
         async function processExcelImport() {
             if (!isKeyAdmin() || !window.XLSX) return;
             const fileInput = document.getElementById('excel-file-input');
+            const submitBtn = document.getElementById('btn-process-import');
             const file = fileInput?.files?.[0];
             if (!file) {
                 showToast('Pilih file Excel (.xlsx / .xls / .csv) terlebih dahulu.', 'warning');
                 return;
             }
 
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<span>Mengimport...</span>';
+            }
+
+            const restoreSubmitBtn = () => {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i data-lucide="upload" class="w-4 h-4"></i><span>Proses Import</span>';
+                    refreshIcons();
+                }
+            };
+
             const reader = new FileReader();
+            reader.onerror = () => {
+                restoreSubmitBtn();
+                showToast('Gagal membaca file Excel.', 'error');
+            };
             reader.onload = async (e) => {
                 try {
                     const data = new Uint8Array(e.target.result);
@@ -2271,17 +2315,19 @@
                     const jsonRows = window.XLSX.utils.sheet_to_json(ws, { defval: '' });
 
                     if (!Array.isArray(jsonRows) || jsonRows.length === 0) {
+                        restoreSubmitBtn();
                         showToast('File Excel kosong atau tidak memiliki baris data.', 'warning');
                         return;
                     }
 
                     let count = 0;
+                    const importedItems = [];
                     for (const row of jsonRows) {
-                        const code = String(row.Kode || row.kode || row.Code || '').trim().toUpperCase();
-                        const name = String(row.Nama || row.nama || row.Name || '').trim();
+                        const code = String(row.Kode || row.kode || row.Code || row['Kode Barang'] || '').trim().toUpperCase();
+                        const name = String(row.Nama || row.nama || row.Name || row['Nama Barang'] || '').trim();
                         const unit = String(row.Satuan || row.satuan || row.Unit || 'pcs').trim() || 'pcs';
                         const stock = Math.max(0, parseInt(row.Stok ?? row.stok ?? row.Stock ?? 0, 10) || 0);
-                        const minStock = Math.max(0, parseInt(row.MinStok ?? row.minstok ?? row.MinStock ?? 5, 10) || 0);
+                        const minStock = Math.max(0, parseInt(row.MinStok ?? row.minstok ?? row.MinStock ?? row['Min Stok'] ?? 5, 10) || 0);
 
                         if (!code || !name) continue;
 
@@ -2300,15 +2346,35 @@
                         } else {
                             state.items.push(itemObj);
                         }
-                        await syncItemToCloud(itemObj);
+                        importedItems.push(itemObj);
                         count++;
                     }
 
+                    if (count === 0) {
+                        restoreSubmitBtn();
+                        showToast('Tidak ada baris valid dengan kolom Kode dan Nama.', 'warning');
+                        return;
+                    }
+
+                    saveState();
+                    notifyOtherTabs({ type: 'import', count, ts: Date.now() });
                     closeImportModal();
+                    restoreSubmitBtn();
                     renderStockList();
-                    showToast(`${count} data barang berhasil diimport dan disinkronkan.`, 'success');
+                    showToast(`${count} data barang berhasil diimport.`, 'success');
+
+                    pushSnapshotToCrossDeviceCloud(state);
+                    if (db && !cloudPermissionDenied) {
+                        const roomId = getActiveRoomId();
+                        Promise.allSettled(
+                            importedItems.map((itemObj) =>
+                                setDoc(doc(db, 'rooms', roomId, CLOUD_COLLECTIONS.items, String(itemObj.id)), itemObj, { merge: true })
+                            )
+                        ).catch(() => {});
+                    }
                 } catch (err) {
                     console.warn('Excel import error:', err);
+                    restoreSubmitBtn();
                     showToast('Gagal membaca file Excel. Pastikan format sesuai template.', 'error');
                 }
             };
