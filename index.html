@@ -32,7 +32,7 @@
     <!-- SheetJS (XLSX) for Excel Import & Export -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
 
-    <!-- Firebase SDK (v11.6.1) + Realtime Database Sync for Cross-Device -->
+    <!-- Firebase SDK (v11.6.1) + Firestore & Realtime Database Sync for Cross-Device -->
     <script type="module">
         import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -41,8 +41,21 @@
         const ROOM_ID = "gdd_stock_gedung_d_room_v1";
         const APP_ID = typeof __app_id !== "undefined" && __app_id ? __app_id : "stock-gdd-app";
         const FIREBASE_PROJECT_ID = "monitoring-stock-gdd";
+
+        // Konfigurasi Web Firebase proyek monitoring-stock-gdd
+        const EMBEDDED_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyCIqhrWSypVcWEBjQs6LEALa08GqLfTOHE",
+            authDomain: "monitoring-stock-gdd.firebaseapp.com",
+            databaseURL: "https://monitoring-stock-gdd-default-rtdb.firebaseio.com",
+            projectId: "monitoring-stock-gdd",
+            storageBucket: "monitoring-stock-gdd.firebasestorage.app",
+            messagingSenderId: "198840924382",
+            appId: "1:198840924382:web:6a9bc6fb1b3e317044aa4f",
+            measurementId: "G-7JZK8RXGZD"
+        };
+
         const FIRESTORE_REST_ROOM_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/artifacts/${APP_ID}/public/data/${ROOM_ID}`;
-        const RTDB_BASE_URL = `https://${FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`;
+        const RTDB_BASE_URL = EMBEDDED_FIREBASE_CONFIG.databaseURL || `https://${FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`;
         const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
         const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
 
@@ -56,21 +69,24 @@
         let isApplyingRemote = false;
         let lastCloudUpdatedAt = 0;
 
+        /**
+         * Memperbarui badge status sinkronisasi di header aplikasi.
+         */
         function setCloudBadge(status, label) {
             const badge = document.getElementById("sync-status-badge");
             if (!badge) return;
             if (status === "live") {
                 badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0";
                 badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>${label}`;
-            } else if (status === "local") {
+            } else {
                 badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0";
                 badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>${label}`;
-            } else {
-                badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 shrink-0";
-                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>${label}`;
             }
         }
 
+        /**
+         * Mengambil konfigurasi Firebase dari environment, localStorage, atau konfigurasi tertanam.
+         */
         function resolveFirebaseConfig() {
             try {
                 if (typeof __firebase_config !== "undefined" && __firebase_config) {
@@ -91,32 +107,16 @@
                 }
             } catch (_) {}
 
-            return {
-                projectId: FIREBASE_PROJECT_ID,
-                authDomain: `${FIREBASE_PROJECT_ID}.firebaseapp.com`,
-                storageBucket: `${FIREBASE_PROJECT_ID}.firebasestorage.app`
-            };
+            return { ...EMBEDDED_FIREBASE_CONFIG };
         }
 
         function serializeFirestoreValue(val) {
-            if (val === null || val === undefined) {
-                return { nullValue: null };
-            }
-            if (typeof val === "boolean") {
-                return { booleanValue: val };
-            }
-            if (typeof val === "number") {
-                return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
-            }
-            if (typeof val === "string") {
-                return { stringValue: val };
-            }
+            if (val === null || val === undefined) return { nullValue: null };
+            if (typeof val === "boolean") return { booleanValue: val };
+            if (typeof val === "number") return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+            if (typeof val === "string") return { stringValue: val };
             if (Array.isArray(val)) {
-                return {
-                    arrayValue: {
-                        values: val.map((item) => serializeFirestoreValue(item))
-                    }
-                };
+                return { arrayValue: { values: val.map((item) => serializeFirestoreValue(item)) } };
             }
             if (typeof val === "object") {
                 const fields = {};
@@ -181,7 +181,7 @@
             return false;
         }
 
-        async function pushToRtdb(payload) {
+        async function pushToRemoteEndpoints(payload) {
             try {
                 const res = await fetch(RTDB_ROOM_URL, {
                     method: "PUT",
@@ -212,7 +212,7 @@
             }
         }
 
-        async function pullFromRtdb() {
+        async function pullFromRemoteEndpoints() {
             try {
                 const res = await fetch(FIRESTORE_REST_ROOM_URL, {
                     method: "GET",
@@ -245,7 +245,7 @@
             return null;
         }
 
-        function startRtdbListeners() {
+        function startRealtimeListeners() {
             try {
                 if (rtdbEventSource) {
                     rtdbEventSource.close();
@@ -260,18 +260,13 @@
                                 setCloudBadge("live", "Realtime Sync");
                                 applyRemotePayloadSafely(parsed.data);
                             } else {
-                                pullFromRtdb();
+                                pullFromRemoteEndpoints();
                             }
                         } catch (_) {}
                     });
-                    es.addEventListener("patch", (event) => {
-                        try {
-                            const parsed = JSON.parse(event.data || "{}");
-                            if (parsed && parsed.data && typeof parsed.data === "object") {
-                                setCloudBadge("live", "Realtime Sync");
-                                pullFromRtdb();
-                            }
-                        } catch (_) {}
+                    es.addEventListener("patch", () => {
+                        setCloudBadge("live", "Realtime Sync");
+                        pullFromRemoteEndpoints();
                     });
                     es.onerror = () => {};
                     rtdbEventSource = es;
@@ -283,7 +278,7 @@
             }
             rtdbPollTimer = setInterval(() => {
                 if (!document.hidden) {
-                    pullFromRtdb();
+                    pullFromRemoteEndpoints();
                 }
             }, 2500);
         }
@@ -303,7 +298,7 @@
                 updatedBy: cloudUser?.uid || "web-device"
             };
 
-            let pushed = await pushToRtdb(payload);
+            let pushed = await pushToRemoteEndpoints(payload);
             if (pushed) {
                 setCloudBadge("live", "Realtime Sync");
             }
@@ -322,7 +317,7 @@
         }
 
         async function pullLatestCloudSnapshot() {
-            await pullFromRtdb();
+            await pullFromRemoteEndpoints();
 
             if (cloudDocRef && cloudUser) {
                 try {
@@ -337,7 +332,7 @@
         }
 
         async function initCrossDeviceSync() {
-            startRtdbListeners();
+            startRealtimeListeners();
             await pullLatestCloudSnapshot();
 
             if (typeof window.getCurrentStateSnapshot === "function") {
