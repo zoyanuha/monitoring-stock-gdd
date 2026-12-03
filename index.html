@@ -962,6 +962,307 @@
         let cloudPermissionDenied = false;
         let cloudRealtimeActive = false;
 
+        // Relay sinkronisasi lintas perangkat (mendukung konfigurasi global / endpoint relay publik)
+        const DEFAULT_RELAY_ENDPOINT = 'https://kvdb.io/GDD_Stock_Realtime_v1/';
+        let relayEndpoint = DEFAULT_RELAY_ENDPOINT;
+        let relayTimerId = null;
+        let lastAppliedSyncTs = 0;
+
+        function resolveRelayEndpoint() {
+            try {
+                if (typeof window.__GDD_SYNC_ENDPOINT__ === 'string' && window.__GDD_SYNC_ENDPOINT__.trim()) {
+                    const ep = window.__GDD_SYNC_ENDPOINT__.trim();
+                    return ep.endsWith('/') ? ep : ep + '/';
+                }
+                if (typeof window.__GDD_CLOUD_CONFIG__ === 'object' && window.__GDD_CLOUD_CONFIG__?.relayUrl) {
+                    const ep = String(window.__GDD_CLOUD_CONFIG__.relayUrl).trim();
+                    return ep.endsWith('/') ? ep : ep + '/';
+                }
+            } catch (_) {}
+            return DEFAULT_RELAY_ENDPOINT;
+        }
+
+        function buildSyncEnvelope(source = 'sync') {
+            const ts = Date.now();
+            return {
+                ts,
+                source,
+                items: Array.isArray(state.items) ? state.items : [],
+                transactions: Array.isArray(state.transactions) ? state.transactions : [],
+                accounts: Array.isArray(state.accounts) ? state.accounts : []
+            };
+        }
+
+        function applyIncomingSnapshot(incoming, fromRemote = false) {
+            if (!incoming || typeof incoming !== 'object') return false;
+            const incomingTs = Number(incoming.ts || incoming.updatedAt || 0);
+            if (fromRemote && incomingTs > 0 && incomingTs <= lastAppliedSyncTs) {
+                return false;
+            }
+
+            let changed = false;
+            isSyncingFromCloud = true;
+
+            try {
+                if (Array.isArray(incoming.items) && incoming.items.length > 0) {
+                    const mergedItems = [];
+                    incoming.items.forEach((it) => {
+                        if (it && (it.code || it.name)) {
+                            importedOrSyncedItemPush(mergedItems, {
+                                ...it,
+                                id: String(it.id || it.code),
+                                stock: Number(it.stock) || 0,
+                                minStock: Number(it.minStock) || 0
+                            });
+                        }
+                    });
+                    if (mergedItems.length > 0) {
+                        state.items = mergedItems;
+                        changed = true;
+                    }
+                }
+
+                if (Array.isArray(incoming.transactions)) {
+                    const normalizedTx = incoming.transactions
+                        .filter((tx) => tx && tx.itemCode)
+                        .map((tx) => ({
+                            ...tx,
+                            id: String(tx.id || `tx-${tx.timestamp || Date.now()}`),
+                            timestamp: Number(tx.timestamp) || Date.now()
+                        }))
+                        .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+                    state.transactions = normalizedTx;
+                    changed = true;
+                }
+
+                if (Array.isArray(incoming.accounts) && incoming.accounts.length > 0) {
+                    const accMap = new Map();
+                    DEFAULT_ACCOUNTS.forEach((a) => accMap.set(String(a.email).toLowerCase(), { ...a }));
+                    incoming.accounts.forEach((a) => {
+                        if (a && a.email) {
+                            accMap.set(String(a.email).toLowerCase(), {
+                                ...a,
+                                id: String(a.id || `acc-${String(a.email).toLowerCase()}`)
+                            });
+                        }
+                    });
+                    state.accounts = Array.from(accMap.values());
+                    changed = true;
+                }
+
+                if (changed) {
+                    if (incomingTs > lastAppliedSyncTs) {
+                        lastAppliedSyncTs = incomingTs;
+                    }
+                    saveState();
+                    renderAll();
+                }
+            } finally {
+                isSyncingFromCloud = false;
+            }
+
+            return changed;
+        }
+
+        async function pushSnapshotToRelay(source = 'update') {
+            relayEndpoint = resolveRelayEndpoint();
+            const envelope = buildSyncEnvelope(source);
+            if (envelope.ts > lastAppliedSyncTs) {
+                lastAppliedSyncTs = envelope.ts;
+            }
+            if (!relayEndpoint) return false;
+
+            try {
+                const res = await fetch(`${relayEndpoint}gdd_shared_state`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(envelope)
+                });
+                if (res.ok) {
+                    cloudRealtimeActive = true;
+                    updateSyncBadge('Realtime Sync', true);
+                    return true;
+                }
+            } catch (_) {}
+            return false;
+        }
+
+        async function pullSnapshotFromRelay() {
+            relayEndpoint = resolveRelayEndpoint();
+            if (!relayEndpoint) return false;
+
+            try {
+                const res = await fetch(`${relayEndpoint}gdd_shared_state?_t=${Date.now()}`, {
+                    method: 'GET',
+                    cache: 'no-store'
+                });
+                if (!res.ok) return false;
+                const data = await res.json();
+                if (data && typeof data === 'object') {
+                    cloudRealtimeActive = true;
+                    updateSyncBadge('Realtime Sync', true);
+                    applyIncomingSnapshot(data, true);
+                    return true;
+                }
+            } catch (_) {}
+            return false;
+        }
+
+        function startRealtimeRelayLoop() {
+            if (relayTimerId) clearInterval(relayTimerId);
+            pullSnapshotFromRelay();
+            relayTimerId = setInterval(() => {
+                if (document.visibilityState === 'visible') {
+                    if (cloudRealtimeActive && db && !cloudPermissionDenied) {
+                        window.fetchCloudStateNow();
+                    } else {
+                        pullSnapshotFromRelay();
+                    }
+                }
+            }, 2500);
+        }
+
+        // -------------------------------------------------------------------
+        // 3. UTILITAS UI, NOTIFIKASI TOAST, PASSWORD & HAK AKSES
+        // -------------------------------------------------------------------
+        function escapeHtml(val) {
+            return String(val ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function refreshIcons() {
+            try {
+                if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                    window.lucide.createIcons();
+                }
+            } catch (_) {}
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const styleMap = {
+                success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
+                error: 'bg-rose-950/95 border-rose-500/50 text-rose-100',
+                warning: 'bg-amber-950/95 border-amber-500/50 text-amber-100',
+                info: 'bg-slate-900/95 border-slate-700 text-slate-100'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs sm:text-sm font-semibold transition-all duration-300 ${styleMap[type] || styleMap.info}`;
+            toast.textContent = message;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-1');
+                setTimeout(() => toast.remove(), 250);
+            }, 3400);
+        }
+
+        function updateSyncBadge(labelText, isLive = false) {
+            const badge = document.getElementById('cloud-sync-badge');
+            if (!badge) return;
+            if (isLive) {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0';
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>${escapeHtml(labelText)}`;
+            } else {
+                badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0';
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>${escapeHtml(labelText)}`;
+            }
+        }
+
+        window.togglePasswordVisibility = function (inputId, btnId) {
+            const input = document.getElementById(inputId);
+            const btn = document.getElementById(btnId);
+            if (!input) return;
+            const nextType = input.type === 'password' ? 'text' : 'password';
+            input.type = nextType;
+
+            if (btn) {
+                const openEl = btn.querySelector('[data-eye-icon="open"]');
+                const closedEl = btn.querySelector('[data-eye-icon="closed"]');
+                if (openEl && closedEl) {
+                    if (nextType === 'text') {
+                        openEl.classList.add('hidden');
+                        closedEl.classList.remove('hidden');
+                    } else {
+                        openEl.classList.remove('hidden');
+                        closedEl.classList.add('hidden');
+                    }
+                }
+            }
+        };
+
+        function resetAllPasswordFields() {
+            const pairs = [
+                ['login-password', 'toggle-login-password-btn'],
+                ['acc-password', 'toggle-acc-password-btn'],
+                ['edit-acc-password', 'toggle-edit-acc-password-btn']
+            ];
+            pairs.forEach(([inputId, btnId]) => {
+                const input = document.getElementById(inputId);
+                const btn = document.getElementById(btnId);
+                if (input) input.type = 'password';
+                if (btn) {
+                    btn.querySelector('[data-eye-icon="open"]')?.classList.remove('hidden');
+                    btn.querySelector('[data-eye-icon="closed"]')?.classList.add('hidden');
+                }
+            });
+        }
+
+        function isKeyAdmin() {
+            return Boolean(currentUser && currentUser.role === 'KEY_ADMIN');
+        }
+
+        function mergeItemsList(baseList = [], incomingList = []) {
+            const merged = [];
+            (Array.isArray(baseList) ? baseList : []).forEach((it) => {
+                if (it && (it.code || it.name)) {
+                    importedOrSyncedItemPush(merged, {
+                        ...it,
+                        id: String(it.id || it.code),
+                        stock: Number(it.stock) || 0,
+                        minStock: Number(it.minStock) || 0
+                    });
+                }
+            });
+            (Array.isArray(incomingList) ? incomingList : []).forEach((it) => {
+                if (it && (it.code || it.name)) {
+                    importedOrSyncedItemPush(merged, {
+                        ...it,
+                        id: String(it.id || it.code),
+                        stock: Number(it.stock) || 0,
+                        minStock: Number(it.minStock) || 0
+                    });
+                }
+            });
+            return merged;
+        }
+
+        function mergeTransactionsList(baseList = [], incomingList = []) {
+            const txMap = new Map();
+            [...(Array.isArray(baseList) ? baseList : []), ...(Array.isArray(incomingList) ? incomingList : [])].forEach((tx) => {
+                if (!tx || (!tx.itemCode && !tx.itemName)) return;
+                const key = String(tx.id || `${tx.itemCode || ''}-${tx.timestamp || 0}-${tx.qty || 0}`);
+                const normalized = {
+                    ...tx,
+                    id: key,
+                    timestamp: Number(tx.timestamp) || Date.now()
+                };
+                const prev = txMap.get(key);
+                if (!prev || (Number(normalized.updatedAt || normalized.timestamp || 0) >= Number(prev.updatedAt || prev.timestamp || 0))) {
+                    txMap.set(key, normalized);
+                }
+            });
+            return Array.from(txMap.values()).sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+        }
+
+        // PWA Install Handler
         window.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             deferredInstallPrompt = e;
@@ -969,11 +1270,10 @@
 
         window.triggerInstallApp = async function () {
             if (deferredInstallPrompt) {
-                deferredInstallPrompt.prompt();
-                const choiceResult = await deferredInstallPrompt.userChoice;
-                if (choiceResult && choiceResult.outcome === 'accepted') {
-                    showToast('Aplikasi sedang dipasang ke layar utama.', 'success');
-                }
+                try {
+                    deferredInstallPrompt.prompt();
+                    await deferredInstallPrompt.userChoice;
+                } catch (_) {}
                 deferredInstallPrompt = null;
                 return;
             }
@@ -986,96 +1286,8 @@
         };
 
         // -------------------------------------------------------------------
-        // 3. UI HELPER, TOAST & PASSWORD VISIBILITY
+        // 4. OTENTIKASI & HAK AKSES ROLE
         // -------------------------------------------------------------------
-        function refreshIcons() {
-            if (window.lucide && typeof window.lucide.createIcons === 'function') {
-                window.lucide.createIcons();
-            }
-        }
-
-        function updateSyncBadge(label = 'Realtime Sync', isOnline = true) {
-            const badge = document.getElementById('cloud-sync-badge');
-            if (!badge) return;
-
-            const dotClass = isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400';
-            const badgeClass = isOnline
-                ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0'
-                : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0';
-
-            badge.className = badgeClass;
-            badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotClass}"></span>${escapeHtml(label)}`;
-        }
-
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toast-container');
-            if (!container) return;
-
-            const styles = {
-                success: 'bg-emerald-600 text-white border-emerald-500',
-                error: 'bg-rose-600 text-white border-rose-500',
-                warning: 'bg-amber-500 text-slate-950 border-amber-400',
-                info: 'bg-slate-900 text-white border-slate-700'
-            };
-
-            const toast = document.createElement('div');
-            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs sm:text-sm font-bold flex items-center justify-between gap-3 transition-all duration-300 ${styles[type] || styles.info}`;
-            toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
-            container.appendChild(toast);
-
-            setTimeout(() => {
-                toast.classList.add('opacity-0', 'translate-y-1');
-                setTimeout(() => toast.remove(), 250);
-            }, 3200);
-        }
-
-        function escapeHtml(value) {
-            return String(value ?? '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-        }
-
-        window.togglePasswordVisibility = function (inputId, buttonId) {
-            const input = document.getElementById(inputId);
-            const btn = document.getElementById(buttonId);
-            if (!input) return;
-
-            const showPlain = input.type === 'password';
-            input.type = showPlain ? 'text' : 'password';
-
-            if (btn) {
-                const openIcon = btn.querySelector('[data-eye-icon="open"]');
-                const closedIcon = btn.querySelector('[data-eye-icon="closed"]');
-                if (openIcon) openIcon.classList.toggle('hidden', showPlain);
-                if (closedIcon) closedIcon.classList.toggle('hidden', !showPlain);
-            }
-        };
-
-        function resetAllPasswordFields() {
-            ['login-password', 'acc-password', 'edit-acc-password'].forEach((id) => {
-                const el = document.getElementById(id);
-                if (el) el.type = 'password';
-            });
-            ['toggle-login-password-btn', 'toggle-acc-password-btn', 'toggle-edit-acc-password-btn'].forEach((btnId) => {
-                const btn = document.getElementById(btnId);
-                if (!btn) return;
-                const openIcon = btn.querySelector('[data-eye-icon="open"]');
-                const closedIcon = btn.querySelector('[data-eye-icon="closed"]');
-                if (openIcon) openIcon.classList.remove('hidden');
-                if (closedIcon) closedIcon.classList.add('hidden');
-            });
-        }
-
-        // -------------------------------------------------------------------
-        // 4. AUTENTIKASI & HAK AKSES (ROLE)
-        // -------------------------------------------------------------------
-        function isKeyAdmin() {
-            return currentUser && currentUser.role === 'KEY_ADMIN';
-        }
-
         function applyRolePermissions() {
             const keyAdmin = isKeyAdmin();
             document.querySelectorAll('.key-admin-only').forEach((el) => {
@@ -2253,6 +2465,9 @@
         // -------------------------------------------------------------------
         function parseFirebaseConfig() {
             try {
+                if (typeof window.__GDD_CLOUD_CONFIG__ === 'object' && window.__GDD_CLOUD_CONFIG__?.firebaseConfig) {
+                    return window.__GDD_CLOUD_CONFIG__.firebaseConfig;
+                }
                 if (typeof __firebase_config !== 'undefined' && __firebase_config) {
                     return typeof __firebase_config === 'string'
                         ? JSON.parse(__firebase_config)
@@ -2265,16 +2480,14 @@
         async function ensureCloudReady() {
             if (cloudReadyPromise) return cloudReadyPromise;
             if (cloudPermissionDenied) {
-                cloudRealtimeActive = false;
-                updateSyncBadge('Lokal & Multi-Tab', false);
+                startRealtimeRelayLoop();
                 return false;
             }
 
             cloudReadyPromise = (async () => {
                 const cfg = parseFirebaseConfig();
                 if (!cfg || !cfg.apiKey) {
-                    cloudRealtimeActive = false;
-                    updateSyncBadge('Lokal & Multi-Tab', false);
+                    startRealtimeRelayLoop();
                     return false;
                 }
 
@@ -2323,19 +2536,18 @@
                     });
 
                     if (!signedInUser) {
-                        cloudRealtimeActive = false;
-                        updateSyncBadge('Lokal & Multi-Tab', false);
+                        startRealtimeRelayLoop();
                         return false;
                     }
 
                     cloudRealtimeActive = true;
                     attachRealtimeCloudListeners();
+                    startRealtimeRelayLoop();
                     updateSyncBadge('Realtime Sync', true);
                     return true;
                 } catch (err) {
                     console.warn('Cloud init fallback:', err);
-                    cloudRealtimeActive = false;
-                    updateSyncBadge('Lokal & Multi-Tab', false);
+                    startRealtimeRelayLoop();
                     return false;
                 }
             })();
@@ -2388,7 +2600,7 @@
                     });
                     if (cloudItems.length > 0) {
                         isSyncingFromCloud = true;
-                        state.items = cloudItems;
+                        state.items = mergeItemsList(state.items, cloudItems);
                         saveState();
                         renderStockList();
                         renderTxItemOptions();
@@ -2407,7 +2619,7 @@
                     const cloudTx = [];
                     snap.forEach((docSnap) => {
                         const data = docSnap.data();
-                        if (data && data.itemCode) {
+                        if (data && (data.itemCode || data.itemName)) {
                             cloudTx.push({
                                 ...data,
                                 id: String(data.id || docSnap.id),
@@ -2415,12 +2627,13 @@
                             });
                         }
                     });
-                    cloudTx.sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
-                    isSyncingFromCloud = true;
-                    state.transactions = cloudTx;
-                    saveState();
-                    renderHistoryList();
-                    isSyncingFromCloud = false;
+                    if (cloudTx.length > 0) {
+                        isSyncingFromCloud = true;
+                        state.transactions = mergeTransactionsList(state.transactions, cloudTx);
+                        saveState();
+                        renderHistoryList();
+                        isSyncingFromCloud = false;
+                    }
                 },
                 (err) => handleFirestoreError(err, 'transactions-listener')
             );
@@ -2467,12 +2680,15 @@
         window.fetchCloudStateNow = async function fetchCloudStateNow() {
             const ready = await ensureCloudReady();
             if (!ready || !db || cloudPermissionDenied) {
-                const freshLocal = loadState();
-                state.items = freshLocal.items;
-                state.transactions = freshLocal.transactions;
-                state.accounts = freshLocal.accounts;
-                renderAll();
-                return false;
+                const pulled = await pullSnapshotFromRelay();
+                if (!pulled) {
+                    const freshLocal = loadState();
+                    state.items = freshLocal.items;
+                    state.transactions = freshLocal.transactions;
+                    state.accounts = freshLocal.accounts;
+                    renderAll();
+                }
+                return pulled;
             }
 
             try {
@@ -2490,19 +2706,18 @@
                     }
                 });
                 if (cloudItems.length > 0) {
-                    state.items = cloudItems;
+                    state.items = mergeItemsList(state.items, cloudItems);
                 }
 
                 const cloudTx = [];
                 txSnap.forEach((d) => {
                     const data = d.data();
-                    if (data && data.itemCode) {
+                    if (data && (data.itemCode || data.itemName)) {
                         cloudTx.push({ ...data, id: String(data.id || d.id), timestamp: Number(data.timestamp) || Date.now() });
                     }
                 });
                 if (cloudTx.length > 0) {
-                    cloudTx.sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
-                    state.transactions = cloudTx;
+                    state.transactions = mergeTransactionsList(state.transactions, cloudTx);
                 }
 
                 const cloudAcc = [];
@@ -2528,6 +2743,7 @@
 
         async function saveItemToCloud(itemObj) {
             notifyOtherTabs({ type: 'state-updated', source: 'item', ts: Date.now() });
+            await pushSnapshotToRelay('item');
             if (!itemObj) return false;
             const ready = await ensureCloudReady();
             if (!ready || !db || cloudPermissionDenied) return false;
@@ -2547,6 +2763,7 @@
 
         async function deleteItemFromCloud(itemId) {
             notifyOtherTabs({ type: 'state-updated', source: 'delete-item', ts: Date.now() });
+            await pushSnapshotToRelay('delete-item');
             if (!itemId) return false;
             const ready = await ensureCloudReady();
             if (!ready || !db || cloudPermissionDenied) return false;
@@ -2561,6 +2778,7 @@
 
         async function saveBatchItemsToCloud(itemsArr) {
             notifyOtherTabs({ type: 'state-updated', source: 'import-excel', ts: Date.now() });
+            await pushSnapshotToRelay('import-excel');
             if (!Array.isArray(itemsArr) || itemsArr.length === 0) return false;
             const ready = await ensureCloudReady();
             if (!ready || !db || cloudPermissionDenied) return false;
@@ -2584,6 +2802,7 @@
 
         async function saveTransactionToCloud(txObj, updatedItemObj) {
             notifyOtherTabs({ type: 'state-updated', source: 'transaction', ts: Date.now() });
+            await pushSnapshotToRelay('transaction');
             const ready = await ensureCloudReady();
             if (!ready || !db || cloudPermissionDenied) return false;
             try {
@@ -2617,6 +2836,7 @@
 
         async function saveAccountToCloud(accountObj) {
             notifyOtherTabs({ type: 'state-updated', source: 'account', ts: Date.now() });
+            await pushSnapshotToRelay('account');
             if (!accountObj) return false;
             const ready = await ensureCloudReady();
             if (!ready || !db || cloudPermissionDenied) return false;
@@ -2636,6 +2856,7 @@
 
         async function deleteAccountFromCloud(accId) {
             notifyOtherTabs({ type: 'state-updated', source: 'delete-account', ts: Date.now() });
+            await pushSnapshotToRelay('delete-account');
             if (!accId) return false;
             const ready = await ensureCloudReady();
             if (!ready || !db || cloudPermissionDenied) return false;
@@ -2652,9 +2873,11 @@
             broadcastChannel.onmessage = () => {
                 if (isSyncingFromCloud) return;
                 const fresh = loadState();
-                state.items = fresh.items;
-                state.transactions = fresh.transactions;
-                state.accounts = fresh.accounts;
+                state.items = mergeItemsList(state.items, fresh.items);
+                state.transactions = mergeTransactionsList(state.transactions, fresh.transactions);
+                if (Array.isArray(fresh.accounts) && fresh.accounts.length > 0) {
+                    state.accounts = fresh.accounts;
+                }
                 renderAll();
             };
         }
@@ -2662,9 +2885,11 @@
         window.addEventListener('hashchange', () => {
             if (isSyncingFromCloud) return;
             const fresh = loadState();
-            state.items = fresh.items;
-            state.transactions = fresh.transactions;
-            state.accounts = fresh.accounts;
+            state.items = mergeItemsList(state.items, fresh.items);
+            state.transactions = mergeTransactionsList(state.transactions, fresh.transactions);
+            if (Array.isArray(fresh.accounts) && fresh.accounts.length > 0) {
+                state.accounts = fresh.accounts;
+            }
             renderAll();
         });
 
@@ -2682,6 +2907,8 @@
             ensureCloudReady().then((ready) => {
                 if (ready) {
                     fetchCloudStateNow();
+                } else {
+                    pullSnapshotFromRelay();
                 }
             });
 
