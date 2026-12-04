@@ -777,6 +777,13 @@
                                 <span>Matikan Kamera</span>
                             </button>
                         </div>
+                        <label class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs cursor-pointer select-none">
+                            <div>
+                                <span class="font-bold text-slate-800 block">Auto-matikan kamera setelah QR terbaca</span>
+                                <span class="text-[11px] text-slate-500">Membantu langsung fokus ke Shift, Qty, dan Catatan di HP</span>
+                            </div>
+                            <input type="checkbox" id="auto-stop-after-scan" checked class="w-4 h-4 rounded accent-blue-600 shrink-0">
+                        </label>
                     </div>
 
                     <!-- Transaction Form Column -->
@@ -1398,7 +1405,7 @@
             });
 
             const mergedTransactions = Array.from(txMap.values())
-                .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+                .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
 
             // 4. Pastikan transaksi terbaru ikut memperbarui stok barang jika timestamp transaksi lebih baru dari item.updatedAt
             const latestTxByItem = new Map();
@@ -2225,39 +2232,61 @@
                 showToast(`Stok ${item.code} tidak mencukupi (tersedia ${stockBefore} ${item.unit}).`, 'error');
                 return;
             }
-            const nowTs = Date.now();
-            const stockAfter = txMode === 'IN' ? stockBefore + qty : stockBefore - qty;
-            state.items[idx] = { ...item, stock: stockAfter, updatedAt: nowTs };
 
-            const txRecord = {
-                id: `tx-${nowTs}-${Math.random().toString(36).slice(2, 7)}`,
-                itemId: item.id,
-                itemCode: item.code,
-                itemName: item.name,
-                unit: item.unit,
-                shift,
-                type: txMode,
-                qty,
-                stockBefore,
-                stockAfter,
-                note,
-                userName: currentUser.name,
-                userRole: currentUser.role,
-                timestamp: nowTs
-            };
+            const modeLabel = txMode === 'IN' ? 'Barang Masuk (IN)' : 'Barang Keluar (OUT)';
+            openYesNoConfirmModal(
+                `Konfirmasi ${modeLabel}`,
+                `Simpan transaksi ${modeLabel} untuk ${item.code} - ${item.name} sebanyak ${qty} ${item.unit} (${shift})?`,
+                () => {
+                    const currentIdx = state.items.findIndex((i) => i.id === itemId);
+                    if (currentIdx === -1) {
+                        showToast('Barang tidak ditemukan.', 'error');
+                        return;
+                    }
 
-            state.transactions.unshift(txRecord);
-            saveState(true);
+                    const activeItem = state.items[currentIdx];
+                    const activeStockBefore = Number(activeItem.stock) || 0;
+                    if (txMode === 'OUT' && qty > activeStockBefore) {
+                        showToast(`Stok ${activeItem.code} tidak mencukupi (tersedia ${activeStockBefore} ${activeItem.unit}).`, 'error');
+                        return;
+                    }
 
-            document.getElementById('tx-qty').value = '1';
-            document.getElementById('tx-note').value = '';
-            populateTxItemSelect(item.id);
-            updateSelectedItemPreview();
-            renderStockSummary();
+                    const nowTs = Date.now();
+                    const stockAfter = txMode === 'IN' ? activeStockBefore + qty : activeStockBefore - qty;
+                    state.items[currentIdx] = { ...activeItem, stock: stockAfter, updatedAt: nowTs };
 
-            showToast(
-                `Transaksi ${txMode} ${qty} ${item.unit} (${item.code}) tersimpan. Stok: ${stockAfter}.`,
-                'success'
+                    const txRecord = {
+                        id: `tx-${nowTs}-${Math.random().toString(36).slice(2, 7)}`,
+                        itemId: activeItem.id,
+                        itemCode: activeItem.code,
+                        itemName: activeItem.name,
+                        unit: activeItem.unit,
+                        shift,
+                        type: txMode,
+                        qty,
+                        stockBefore: activeStockBefore,
+                        stockAfter,
+                        note,
+                        userName: currentUser.name,
+                        userRole: currentUser.role,
+                        timestamp: nowTs
+                    };
+
+                    state.transactions.push(txRecord);
+                    saveState(true);
+
+                    document.getElementById('tx-shift').value = '';
+                    document.getElementById('tx-qty').value = '1';
+                    document.getElementById('tx-note').value = '';
+                    populateTxItemSelect(activeItem.id);
+                    updateSelectedItemPreview();
+                    renderStockSummary();
+
+                    showToast(
+                        `Transaksi ${txMode} ${qty} ${activeItem.unit} (${activeItem.code}) tersimpan. Stok: ${stockAfter}.`,
+                        'success'
+                    );
+                }
             );
         }
 
@@ -2297,7 +2326,26 @@
                         if (matched) {
                             populateTxItemSelect(matched.id);
                             updateSelectedItemPreview();
-                            showToast(`QR terdeteksi: ${matched.code} - ${matched.name}`, 'success');
+                            const shiftSelect = document.getElementById('tx-shift');
+                            const qtyInput = document.getElementById('tx-qty');
+                            if (qtyInput && (!qtyInput.value || Number(qtyInput.value) < 1)) {
+                                qtyInput.value = '1';
+                            }
+
+                            const autoStop = document.getElementById('auto-stop-after-scan')?.checked;
+                            if (autoStop) {
+                                stopCameraScanner();
+                            }
+
+                            document.getElementById('tx-selected-preview')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            if (shiftSelect && !shiftSelect.value) {
+                                shiftSelect.focus();
+                            } else if (qtyInput) {
+                                qtyInput.focus();
+                                qtyInput.select();
+                            }
+
+                            showToast(`QR terdeteksi: ${matched.code} - ${matched.name}. Pilih Shift & Qty.`, 'success');
                         } else {
                             showToast(`Kode QR "${cleaned}" tidak terdaftar di stok.`, 'warning');
                         }
@@ -2359,7 +2407,7 @@
             const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
             return [...state.transactions]
-                .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0))
+                .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0))
                 .filter((tx) => {
                     if (typeFilter !== 'ALL' && tx.type !== typeFilter) return false;
 
@@ -2686,20 +2734,12 @@
 
         function initApp() {
             refreshIcons();
+            safeRemoveStorage(SESSION_KEY);
+            currentUser = null;
+            document.getElementById('app-shell').classList.add('hidden');
+            document.getElementById('auth-screen').classList.remove('hidden');
             if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
                 window.gddCloudSync.pull();
-            }
-            const savedSession = safeReadStorage(SESSION_KEY);
-            if (savedSession) {
-                try {
-                    const parsedSession = JSON.parse(savedSession);
-                    const matched = state.accounts.find((a) => a.id === parsedSession?.id);
-                    if (matched) {
-                        currentUser = { ...matched };
-                        enterAppShell();
-                        return;
-                    }
-                } catch (_) {}
             }
         }
 
