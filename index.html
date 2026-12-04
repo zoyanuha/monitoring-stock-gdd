@@ -1635,20 +1635,23 @@
             state = merged;
             safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
 
-            if (currentUser) {
-                const refreshedUser = state.accounts.find((a) => a.id === currentUser.id);
-                if (refreshedUser) {
-                    currentUser = { ...refreshedUser };
-                    safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
-                    updateUserHeader();
-                }
-                applyRolePermissions();
-                renderActiveTab();
-            } else {
+            if (!currentUser) {
+                document.getElementById('app-shell')?.classList.add('hidden');
+                document.getElementById('auth-screen')?.classList.remove('hidden');
                 renderStockSummary();
                 renderStockList();
                 renderHistoryList();
+                return true;
             }
+
+            const refreshedUser = state.accounts.find((a) => a.id === currentUser.id);
+            if (refreshedUser) {
+                currentUser = { ...refreshedUser };
+                safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
+                updateUserHeader();
+            }
+            applyRolePermissions();
+            renderActiveTab();
             return true;
         }
 
@@ -2935,27 +2938,10 @@
 
         function initApp() {
             refreshIcons();
-            const savedSessionRaw = safeReadStorage(SESSION_KEY);
-            let restoredUser = null;
-            if (savedSessionRaw) {
-                try {
-                    const parsedSession = JSON.parse(savedSessionRaw);
-                    if (parsedSession && parsedSession.id) {
-                        const matchedAccount = state.accounts.find((a) => a.id === parsedSession.id);
-                        restoredUser = matchedAccount ? { ...matchedAccount } : { ...parsedSession };
-                    }
-                } catch (_) {}
-            }
-
-            if (restoredUser) {
-                currentUser = restoredUser;
-                safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
-                enterAppShell();
-            } else {
-                currentUser = null;
-                document.getElementById('app-shell').classList.add('hidden');
-                document.getElementById('auth-screen').classList.remove('hidden');
-            }
+            currentUser = null;
+            safeRemoveStorage(SESSION_KEY);
+            document.getElementById('app-shell')?.classList.add('hidden');
+            document.getElementById('auth-screen')?.classList.remove('hidden');
 
             if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
                 window.gddCloudSync.pull();
