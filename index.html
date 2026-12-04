@@ -165,8 +165,8 @@
         const FIRESTORE_REST_FALLBACK_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/stock_gdd_room/${ROOM_ID}`;
         const FIRESTORE_REST_KEY_PARAM = `key=${encodeURIComponent(EMBEDDED_FIREBASE_CONFIG.apiKey)}`;
         const RTDB_BASE_URL = EMBEDDED_FIREBASE_CONFIG.databaseURL || `https://${FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`;
-        const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json?${FIRESTORE_REST_KEY_PARAM}`;
-        const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json?${FIRESTORE_REST_KEY_PARAM}`;
+        const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
+        const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
 
         let cloudDb = null;
         let cloudAuth = null;
@@ -308,44 +308,6 @@
             let okAny = false;
             let lastPushErr = "";
 
-            if (cloudDocRef) {
-                try {
-                    await setDoc(cloudDocRef, payload, { merge: true });
-                    okAny = true;
-                } catch (err) {
-                    lastPushErr = err?.code || err?.message || "sdk-write-error";
-                }
-            }
-
-            try {
-                const res = await fetch(`${FIRESTORE_REST_FALLBACK_URL}?${FIRESTORE_REST_KEY_PARAM}`, {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        fields: {
-                            roomId: serializeFirestoreValue(payload.roomId),
-                            updatedAt: serializeFirestoreValue(payload.updatedAt),
-                            accounts: serializeFirestoreValue(payload.accounts),
-                            items: serializeFirestoreValue(payload.items),
-                            transactions: serializeFirestoreValue(payload.transactions),
-                            deletedItemIds: serializeFirestoreValue(payload.deletedItemIds || []),
-                            deletedTxIds: serializeFirestoreValue(payload.deletedTxIds || []),
-                            updatedBy: serializeFirestoreValue(payload.updatedBy)
-                        }
-                    })
-                });
-                if (res.ok) {
-                    okAny = true;
-                    lastPushErr = "";
-                } else if (!okAny) {
-                    lastPushErr = lastPushErr || `HTTP ${res.status}`;
-                }
-            } catch (_) {
-                if (!okAny) {
-                    lastPushErr = lastPushErr || "network-blocked";
-                }
-            }
-
             try {
                 const res = await fetch(RTDB_ROOM_URL, {
                     method: "PUT",
@@ -355,10 +317,22 @@
                 if (res.ok) {
                     okAny = true;
                     lastPushErr = "";
-                } else if (!okAny && !lastPushErr) {
+                } else {
                     lastPushErr = `RTDB HTTP ${res.status}`;
                 }
-            } catch (_) {}
+            } catch (_) {
+                lastPushErr = "network-blocked";
+            }
+
+            if (!okAny && cloudDocRef) {
+                try {
+                    await setDoc(cloudDocRef, payload, { merge: true });
+                    okAny = true;
+                    lastPushErr = "";
+                } catch (err) {
+                    lastPushErr = lastPushErr || err?.code || "sdk-write-error";
+                }
+            }
 
             return { ok: okAny, error: lastPushErr };
         }
@@ -379,41 +353,8 @@
                 }
             };
 
-            if (cloudDocRef) {
-                try {
-                    const snap = await getDoc(cloudDocRef);
-                    fetchedAny = true;
-                    if (snap.exists()) {
-                        considerCandidate(snap.data());
-                    }
-                } catch (err) {
-                    lastErrCode = err?.code || "firestore-sdk-blocked";
-                }
-            }
-
             try {
-                const res = await fetch(`${FIRESTORE_REST_FALLBACK_URL}?${FIRESTORE_REST_KEY_PARAM}&t=${Date.now()}`, {
-                    method: "GET",
-                    cache: "no-store"
-                });
-                if (res.ok) {
-                    fetchedAny = true;
-                    const docJson = await res.json();
-                    const parsedPayload = parseFirestoreDocToPayload(docJson);
-                    considerCandidate(parsedPayload);
-                } else if (res.status === 404) {
-                    fetchedAny = true;
-                } else if (!fetchedAny) {
-                    lastErrCode = `HTTP ${res.status}`;
-                }
-            } catch (_) {
-                if (!fetchedAny) {
-                    lastErrCode = lastErrCode || "network-error";
-                }
-            }
-
-            try {
-                const res = await fetch(`${RTDB_ROOM_URL}&t=${Date.now()}`, {
+                const res = await fetch(`${RTDB_ROOM_URL}?t=${Date.now()}`, {
                     method: "GET",
                     cache: "no-store"
                 });
@@ -421,10 +362,25 @@
                     fetchedAny = true;
                     const data = await res.json();
                     considerCandidate(data);
-                } else if (!fetchedAny && !lastErrCode) {
-                    lastErrCode = `RTDB ${res.status}`;
+                } else {
+                    lastErrCode = `RTDB HTTP ${res.status}`;
                 }
-            } catch (_) {}
+            } catch (_) {
+                lastErrCode = "network-error";
+            }
+
+            if (!fetchedAny && cloudDocRef) {
+                try {
+                    const snap = await getDoc(cloudDocRef);
+                    fetchedAny = true;
+                    if (snap.exists()) {
+                        considerCandidate(snap.data());
+                    }
+                    lastErrCode = "";
+                } catch (err) {
+                    lastErrCode = lastErrCode || err?.code || "firestore-sdk-blocked";
+                }
+            }
 
             if (bestData) {
                 setCloudBadge("live", "Realtime Sync");
