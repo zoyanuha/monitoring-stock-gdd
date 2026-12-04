@@ -168,6 +168,17 @@
         const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
         const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
 
+        // Expose endpoint constants safely for debugging/diagnostics
+        window.__GDD_SYNC_ENDPOINTS__ = {
+            ROOM_ID,
+            APP_ID,
+            FIREBASE_PROJECT_ID,
+            FIRESTORE_REST_ROOM_URL,
+            FIRESTORE_REST_FALLBACK_URL,
+            FIRESTORE_REST_KEY_PARAM,
+            RTDB_ROOM_URL
+        };
+
         let cloudDb = null;
         let cloudAuth = null;
         let cloudUser = null;
@@ -220,59 +231,6 @@
             return { ...EMBEDDED_FIREBASE_CONFIG };
         }
 
-        function serializeFirestoreValue(val) {
-            if (val === null || val === undefined) return { nullValue: null };
-            if (typeof val === "boolean") return { booleanValue: val };
-            if (typeof val === "number") return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
-            if (typeof val === "string") return { stringValue: val };
-            if (Array.isArray(val)) {
-                return { arrayValue: { values: val.map((item) => serializeFirestoreValue(item)) } };
-            }
-            if (typeof val === "object") {
-                const fields = {};
-                Object.keys(val).forEach((k) => {
-                    if (val[k] !== undefined) {
-                        fields[k] = serializeFirestoreValue(val[k]);
-                    }
-                });
-                return { mapValue: { fields } };
-            }
-            return { stringValue: String(val) };
-        }
-
-        function deserializeFirestoreValue(fv) {
-            if (!fv || typeof fv !== "object") return null;
-            if ("nullValue" in fv) return null;
-            if ("booleanValue" in fv) return Boolean(fv.booleanValue);
-            if ("integerValue" in fv) return Number(fv.integerValue);
-            if ("doubleValue" in fv) return Number(fv.doubleValue);
-            if ("stringValue" in fv) return String(fv.stringValue);
-            if ("arrayValue" in fv) {
-                const arr = fv.arrayValue && Array.isArray(fv.arrayValue.values) ? fv.arrayValue.values : [];
-                return arr.map((item) => deserializeFirestoreValue(item));
-            }
-            if ("mapValue" in fv) {
-                const obj = {};
-                const fields = fv.mapValue && fv.mapValue.fields ? fv.mapValue.fields : {};
-                Object.keys(fields).forEach((k) => {
-                    obj[k] = deserializeFirestoreValue(fields[k]);
-                });
-                return obj;
-            }
-            return null;
-        }
-
-        function parseFirestoreDocToPayload(docJson) {
-            if (!docJson || typeof docJson !== "object" || !docJson.fields) return null;
-            const result = {};
-            Object.keys(docJson.fields).forEach((k) => {
-                result[k] = deserializeFirestoreValue(docJson.fields[k]);
-            });
-            return result && (result.updatedAt || Array.isArray(result.items) || Array.isArray(result.transactions))
-                ? result
-                : null;
-        }
-
         function computePayloadSignature(data) {
             if (!data || typeof data !== "object") return "";
             const itemsSig = Array.isArray(data.items)
@@ -309,7 +267,7 @@
             let lastPushErr = "";
 
             try {
-                const res = await fetch(RTDB_ROOM_URL, {
+                const res = await fetch(`${RTDB_ROOM_URL}?print=silent`, {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify(payload)
@@ -318,20 +276,13 @@
                     okAny = true;
                     lastPushErr = "";
                 } else {
-                    lastPushErr = `RTDB HTTP ${res.status}`;
+                    const errText = await res.text().catch(() => "");
+                    lastPushErr = errText && errText.includes("Permission denied")
+                        ? "Permission denied (Cek Rules RTDB)"
+                        : `HTTP ${res.status}`;
                 }
             } catch (_) {
-                lastPushErr = "network-blocked";
-            }
-
-            if (!okAny && cloudDocRef) {
-                try {
-                    await setDoc(cloudDocRef, payload, { merge: true });
-                    okAny = true;
-                    lastPushErr = "";
-                } catch (err) {
-                    lastPushErr = lastPushErr || err?.code || "sdk-write-error";
-                }
+                lastPushErr = "Jaringan terblokir";
             }
 
             return { ok: okAny, error: lastPushErr };
@@ -363,23 +314,13 @@
                     const data = await res.json();
                     considerCandidate(data);
                 } else {
-                    lastErrCode = `RTDB HTTP ${res.status}`;
+                    const errText = await res.text().catch(() => "");
+                    lastErrCode = errText && errText.includes("Permission denied")
+                        ? "Permission denied (Cek Rules RTDB)"
+                        : `HTTP ${res.status}`;
                 }
             } catch (_) {
-                lastErrCode = "network-error";
-            }
-
-            if (!fetchedAny && cloudDocRef) {
-                try {
-                    const snap = await getDoc(cloudDocRef);
-                    fetchedAny = true;
-                    if (snap.exists()) {
-                        considerCandidate(snap.data());
-                    }
-                    lastErrCode = "";
-                } catch (err) {
-                    lastErrCode = lastErrCode || err?.code || "firestore-sdk-blocked";
-                }
+                lastErrCode = "Jaringan terblokir";
             }
 
             if (bestData) {
@@ -392,7 +333,7 @@
                 setCloudBadge("live", "Realtime Sync");
                 return { ok: true, data: null };
             }
-            return { ok: false, data: null, error: lastErrCode || "Cek Rules Firebase" };
+            return { ok: false, data: null, error: lastErrCode || "Cek Rules RTDB" };
         }
 
         function startRealtimeListeners() {
@@ -497,31 +438,13 @@
             if (cfg && cfg.apiKey) {
                 try {
                     const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
-                    cloudDb = getFirestore(app);
-                    cloudDocRef = doc(cloudDb, "artifacts", APP_ID, "public", "data", ROOM_ID);
-
-                    try {
-                        cloudAuth = getAuth(app);
-                        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-                            await signInWithCustomToken(cloudAuth, __initial_auth_token);
-                        } else {
-                            await signInAnonymously(cloudAuth);
-                        }
-                        cloudUser = cloudAuth.currentUser;
-                    } catch (_) {}
-
-                    if (unsubscribeCloud) {
-                        unsubscribeCloud();
+                    const auth = getAuth(app);
+                    if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
                     }
-                    unsubscribeCloud = onSnapshot(
-                        cloudDocRef,
-                        (docSnap) => {
-                            if (!docSnap.exists()) return;
-                            setCloudBadge("live", "Realtime Sync");
-                            applyRemotePayloadSafely(docSnap.data());
-                        },
-                        () => {}
-                    );
+                    cloudUser = auth.currentUser;
                 } catch (_) {}
             }
 
