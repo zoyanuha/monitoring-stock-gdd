@@ -2574,6 +2574,17 @@
             }
         }
 
+        function formatOfficerLabel(txOrRole) {
+            const rawRole = typeof txOrRole === 'string'
+                ? txOrRole
+                : (txOrRole?.userRole || txOrRole?.userName || '');
+            const normalized = String(rawRole).trim().toLowerCase();
+            if (normalized.includes('key_admin') || normalized.includes('keyadmin') || normalized.includes('key admin')) {
+                return 'Keyadmin';
+            }
+            return 'Admin';
+        }
+
         function renderHistoryList() {
             const container = document.getElementById('history-list-container');
             if (!container) return;
@@ -2597,6 +2608,7 @@
                     ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
                     : 'bg-rose-100 text-rose-700 border-rose-200';
                 const qtyPrefix = isIn ? '+' : '-';
+                const officerLabel = formatOfficerLabel(tx);
 
                 const deleteBtn = keyAdmin ? `
                     <button type="button" onclick="confirmDeleteTransaction('${escapeHtml(tx.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white transition" title="Hapus Riwayat">
@@ -2615,7 +2627,7 @@
                             </div>
                             <p class="text-sm sm:text-base font-extrabold text-slate-900 truncate">${escapeHtml(tx.itemName)}</p>
                             <p class="text-xs text-slate-500">
-                                Oleh: <strong class="text-slate-700">${escapeHtml(tx.userName || '-')}</strong>
+                                Petugas: <strong class="text-slate-700">${escapeHtml(officerLabel)}</strong>
                                 ${tx.note ? ` • Catatan: <span class="text-slate-700">${escapeHtml(tx.note)}</span>` : ''}
                             </p>
                         </div>
@@ -2655,34 +2667,129 @@
             );
         }
 
-        function exportHistoryToExcel() {
-            if (typeof XLSX === 'undefined') {
-                showToast('Library Excel belum dimuat.', 'error');
-                return;
-            }
-            const rows = getFilteredTransactions().map((tx) => ({
-                Waktu: formatTimestamp(tx.timestamp),
-                Jenis: tx.type,
-                Shift: tx.shift || '-',
-                Kode_Barang: tx.itemCode,
-                Nama_Barang: tx.itemName,
-                Qty: Number(tx.qty) || 0,
-                Satuan: tx.unit || '',
-                Stok_Awal: Number(tx.stockBefore) || 0,
-                Stok_Akhir: Number(tx.stockAfter) || 0,
-                Catatan: tx.note || '',
-                Petugas: tx.userName || ''
-            }));
+        function buildModernExcelHtml(filteredTxs) {
+            const totalIn = filteredTxs
+                .filter((t) => t.type === 'IN')
+                .reduce((sum, t) => sum + (Number(t.qty) || 0), 0);
+            const totalOut = filteredTxs
+                .filter((t) => t.type === 'OUT')
+                .reduce((sum, t) => sum + (Number(t.qty) || 0), 0);
+            const exportedAt = new Date().toLocaleString('id-ID', {
+                day: '2-digit',
+                month: 'long',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
 
-            if (rows.length === 0) {
+            const rowsHtml = filteredTxs.map((tx, index) => {
+                const isIn = tx.type === 'IN';
+                const rowBg = index % 2 === 1 ? '#f8fafc' : '#ffffff';
+                const typeBadgeBg = isIn ? '#dcfce7' : '#ffe4e6';
+                const typeBadgeColor = isIn ? '#15803d' : '#be123c';
+                const qtyText = `${isIn ? '+' : '-'}${Number(tx.qty) || 0}`;
+                const qtyColor = isIn ? '#15803d' : '#be123c';
+                const officer = formatOfficerLabel(tx);
+
+                return `
+                    <tr style="background-color:${rowBg};">
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;color:#475569;font-size:11px;">${index + 1}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;white-space:nowrap;color:#1e293b;font-size:11px;">${escapeHtml(formatTimestamp(tx.timestamp))}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;white-space:nowrap;">
+                            <span style="display:inline-block;padding:3px 9px;border-radius:999px;background-color:${typeBadgeBg};color:${typeBadgeColor};font-weight:700;font-size:10px;">${isIn ? 'MASUK (IN)' : 'KELUAR (OUT)'}</span>
+                        </td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;white-space:nowrap;color:#0369a1;font-weight:700;font-size:11px;">${escapeHtml(tx.shift || '-')}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;white-space:nowrap;font-weight:700;color:#0f172a;font-size:11px;">${escapeHtml(tx.itemCode)}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;color:#0f172a;font-weight:600;font-size:11px;">${escapeHtml(tx.itemName)}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:right;font-weight:700;color:${qtyColor};font-size:11px;">${qtyText}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;color:#475569;font-size:11px;">${escapeHtml(tx.unit || '')}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:right;color:#334155;font-size:11px;">${Number(tx.stockBefore) || 0}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:right;font-weight:700;color:#0f172a;font-size:11px;">${Number(tx.stockAfter) || 0}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;color:#475569;font-size:11px;">${escapeHtml(tx.note || '-')}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;white-space:nowrap;font-weight:700;color:#1e293b;font-size:11px;">${escapeHtml(officer)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            return `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                <head>
+                    <meta charset="UTF-8">
+                    <!--[if gte mso 9]>
+                    <xml>
+                        <x:ExcelWorkbook>
+                            <x:ExcelWorksheets>
+                                <x:ExcelWorksheet>
+                                    <x:Name>Riwayat Transaksi</x:Name>
+                                    <x:WorksheetOptions>
+                                        <x:DisplayGridlines/>
+                                    </x:WorksheetOptions>
+                                </x:ExcelWorksheet>
+                            </x:ExcelWorksheets>
+                        </x:ExcelWorkbook>
+                    </xml>
+                    <![endif]-->
+                </head>
+                <body style="font-family:Calibri,Arial,sans-serif;background-color:#ffffff;margin:16px;">
+                    <table style="border-collapse:collapse;width:100%;margin-bottom:12px;">
+                        <tr>
+                            <td colspan="12" style="background-color:#0f172a;color:#ffffff;padding:14px 16px;font-size:16px;font-weight:700;border-radius:6px 6px 0 0;">
+                                STOCK GD.D — LAPORAN RIWAYAT TRANSAKSI STOK GEDUNG D
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="12" style="background-color:#1e293b;color:#cbd5e1;padding:7px 16px;font-size:11px;">
+                                Diekspor pada: ${escapeHtml(exportedAt)} • Total Baris: ${filteredTxs.length} transaksi • Total Masuk (IN): +${totalIn} • Total Keluar (OUT): -${totalOut}
+                            </td>
+                        </tr>
+                    </table>
+
+                    <table style="border-collapse:collapse;width:100%;">
+                        <thead>
+                            <tr style="background-color:#1d4ed8;color:#ffffff;font-size:11px;">
+                                <th style="padding:10px 8px;border:1px solid #1e40af;text-align:center;">No</th>
+                                <th style="padding:10px 10px;border:1px solid #1e40af;text-align:left;">Waktu</th>
+                                <th style="padding:10px 10px;border:1px solid #1e40af;text-align:center;">Jenis</th>
+                                <th style="padding:10px 10px;border:1px solid #1e40af;text-align:center;">Shift</th>
+                                <th style="padding:10px 10px;border:1px solid #1e40af;text-align:left;">Kode Barang</th>
+                                <th style="padding:10px 12px;border:1px solid #1e40af;text-align:left;">Nama Barang</th>
+                                <th style="padding:10px 10px;border:1px solid #1e40af;text-align:right;">Qty</th>
+                                <th style="padding:10px 10px;border:1px solid #1e40af;text-align:center;">Satuan</th>
+                                <th style="padding:10px 10px;border:1px solid #1e40af;text-align:right;">Stok Awal</th>
+                                <th style="padding:10px 10px;border:1px solid #1e40af;text-align:right;">Stok Akhir</th>
+                                <th style="padding:10px 12px;border:1px solid #1e40af;text-align:left;">Catatan</th>
+                                <th style="padding:10px 10px;border:1px solid #1e40af;text-align:center;">Petugas</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rowsHtml}
+                        </tbody>
+                    </table>
+                </body>
+                </html>
+            `;
+        }
+
+        function exportHistoryToExcel() {
+            const filteredTxs = getFilteredTransactions();
+            if (filteredTxs.length === 0) {
                 showToast('Tidak ada data riwayat untuk diexport.', 'warning');
                 return;
             }
 
-            const ws = XLSX.utils.json_to_sheet(rows);
-            const wb = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(wb, ws, 'Riwayat_Transaksi');
-            XLSX.writeFile(wb, `Riwayat_Stok_Gedung_D_${new Date().toISOString().slice(0, 10)}.xlsx`);
+            const htmlContent = buildModernExcelHtml(filteredTxs);
+            const blob = new Blob(['\ufeff', htmlContent], {
+                type: 'application/vnd.ms-excel;charset=utf-8;'
+            });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `Riwayat_Stok_Gedung_D_${new Date().toISOString().slice(0, 10)}.xls`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast('Laporan Excel modern berhasil diunduh.', 'success');
         }
 
         function renderAccountList() {
