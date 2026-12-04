@@ -164,8 +164,8 @@
         const FIRESTORE_REST_ROOM_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/artifacts/${APP_ID}/public/data/${ROOM_ID}`;
         const FIRESTORE_REST_KEY_PARAM = `key=${encodeURIComponent(EMBEDDED_FIREBASE_CONFIG.apiKey)}`;
         const RTDB_BASE_URL = EMBEDDED_FIREBASE_CONFIG.databaseURL || `https://${FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`;
-        const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
-        const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
+        const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json?${FIRESTORE_REST_KEY_PARAM}`;
+        const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json?${FIRESTORE_REST_KEY_PARAM}`;
 
         let cloudDb = null;
         let cloudAuth = null;
@@ -351,7 +351,12 @@
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify(payload)
                     });
-                    if (res.ok) okAny = true;
+                    if (res.ok) {
+                        okAny = true;
+                        lastPushErr = "";
+                    } else if (!lastPushErr) {
+                        lastPushErr = `RTDB HTTP ${res.status}`;
+                    }
                 } catch (_) {}
             }
 
@@ -404,7 +409,7 @@
 
             if (!fetchedAny) {
                 try {
-                    const res = await fetch(`${RTDB_ROOM_URL}?t=${Date.now()}`, {
+                    const res = await fetch(`${RTDB_ROOM_URL}&t=${Date.now()}`, {
                         method: "GET",
                         cache: "no-store"
                     });
@@ -416,8 +421,8 @@
                             applyRemotePayloadSafely(data);
                             return { ok: true, data };
                         }
-                    } else if (!fetchedAny) {
-                        lastErrCode = lastErrCode || `RTDB ${res.status}`;
+                    } else if (!lastErrCode) {
+                        lastErrCode = `RTDB ${res.status}`;
                     }
                 } catch (_) {}
             }
@@ -2968,10 +2973,27 @@
 
         function initApp() {
             refreshIcons();
-            safeRemoveStorage(SESSION_KEY);
-            currentUser = null;
-            document.getElementById('app-shell').classList.add('hidden');
-            document.getElementById('auth-screen').classList.remove('hidden');
+            const savedSessionRaw = safeReadStorage(SESSION_KEY);
+            let restoredUser = null;
+            if (savedSessionRaw) {
+                try {
+                    const parsedSession = JSON.parse(savedSessionRaw);
+                    if (parsedSession && parsedSession.id) {
+                        const matchedAccount = state.accounts.find((a) => a.id === parsedSession.id);
+                        restoredUser = matchedAccount ? { ...matchedAccount } : { ...parsedSession };
+                    }
+                } catch (_) {}
+            }
+
+            if (restoredUser) {
+                currentUser = restoredUser;
+                enterAppShell();
+            } else {
+                currentUser = null;
+                document.getElementById('app-shell').classList.add('hidden');
+                document.getElementById('auth-screen').classList.remove('hidden');
+            }
+
             if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
                 window.gddCloudSync.pull();
             }
