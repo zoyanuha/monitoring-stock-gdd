@@ -189,6 +189,7 @@
         let isApplyingRemote = false;
         let isSyncBusy = false;
         let lastCloudHash = "";
+        let syncReadyPromise = null;
 
         /**
          * Memperbarui badge status sinkronisasi di header aplikasi.
@@ -263,48 +264,53 @@
         }
 
         async function pushToRemoteEndpoints(payload) {
-            let okAny = false;
-            let lastPushErr = "";
+            const fsFields = {
+                roomId: { stringValue: String(payload.roomId || ROOM_ID) },
+                updatedAt: { integerValue: String(Number(payload.updatedAt) || Date.now()) },
+                rawJson: { stringValue: JSON.stringify(payload) }
+            };
+            const fsUrl = `${FIRESTORE_REST_FALLBACK_URL}?${FIRESTORE_REST_KEY_PARAM}`;
 
-            try {
-                const res = await fetch(`${RTDB_ROOM_URL}?print=silent`, {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(payload)
-                });
-                if (res.ok) {
-                    okAny = true;
-                    lastPushErr = "";
-                } else {
+            const [rtdbRes, fsRes] = await Promise.allSettled([
+                (async () => {
+                    const res = await fetch(`${RTDB_ROOM_URL}?print=silent`, {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                    if (res.ok) return { ok: true, err: "" };
                     const errText = await res.text().catch(() => "");
-                    lastPushErr = errText && errText.includes("Permission denied")
-                        ? "Permission denied (Cek Rules RTDB)"
-                        : `HTTP ${res.status}`;
-                }
-            } catch (_) {
-                lastPushErr = "Jaringan terblokir";
-            }
-
-            if (!okAny) {
-                try {
-                    const fsFields = {
-                        roomId: { stringValue: String(payload.roomId || ROOM_ID) },
-                        updatedAt: { integerValue: String(Number(payload.updatedAt) || Date.now()) },
-                        rawJson: { stringValue: JSON.stringify(payload) }
+                    return {
+                        ok: false,
+                        err: errText && errText.includes("Permission denied")
+                            ? "Permission denied (Cek Rules RTDB)"
+                            : `RTDB HTTP ${res.status}`
                     };
-                    const fsUrl = `${FIRESTORE_REST_FALLBACK_URL}?${FIRESTORE_REST_KEY_PARAM}`;
-                    const fsRes = await fetch(fsUrl, {
+                })(),
+                (async () => {
+                    const res = await fetch(fsUrl, {
                         method: "PATCH",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ fields: fsFields })
                     });
-                    if (fsRes.ok) {
-                        okAny = true;
-                        lastPushErr = "";
-                    } else if (!lastPushErr) {
-                        lastPushErr = `Firestore HTTP ${fsRes.status}`;
-                    }
-                } catch (_) {}
+                    if (res.ok) return { ok: true, err: "" };
+                    return { ok: false, err: `Firestore HTTP ${res.status}` };
+                })()
+            ]);
+
+            const rtdbOk = rtdbRes.status === "fulfilled" && rtdbRes.value.ok;
+            const fsOk = fsRes.status === "fulfilled" && fsRes.value.ok;
+            const okAny = rtdbOk || fsOk;
+
+            let lastPushErr = "";
+            if (!okAny) {
+                if (rtdbRes.status === "fulfilled" && rtdbRes.value.err) {
+                    lastPushErr = rtdbRes.value.err;
+                } else if (fsRes.status === "fulfilled" && fsRes.value.err) {
+                    lastPushErr = fsRes.value.err;
+                } else {
+                    lastPushErr = "Jaringan terblokir";
+                }
             }
 
             return { ok: okAny, error: lastPushErr };
@@ -336,37 +342,44 @@
                 }
             };
 
-            try {
-                const res = await fetch(`${RTDB_ROOM_URL}?t=${Date.now()}`, {
+            const fsUrl = `${FIRESTORE_REST_FALLBACK_URL}?${FIRESTORE_REST_KEY_PARAM}&t=${Date.now()}`;
+            const [rtdbSettled, fsSettled] = await Promise.allSettled([
+                fetch(`${RTDB_ROOM_URL}?t=${Date.now()}`, {
                     method: "GET",
                     cache: "no-store"
-                });
+                }),
+                fetch(fsUrl, {
+                    method: "GET",
+                    cache: "no-store"
+                })
+            ]);
+
+            if (rtdbSettled.status === "fulfilled") {
+                const res = rtdbSettled.value;
                 if (res.ok) {
                     fetchedAny = true;
-                    const data = await res.json();
+                    const data = await res.json().catch(() => null);
                     considerCandidate(data);
                 } else {
                     const errText = await res.text().catch(() => "");
                     lastErrCode = errText && errText.includes("Permission denied")
                         ? "Permission denied (Cek Rules RTDB)"
-                        : `HTTP ${res.status}`;
+                        : `RTDB HTTP ${res.status}`;
                 }
-            } catch (_) {
+            } else {
                 lastErrCode = "Jaringan terblokir";
             }
 
-            try {
-                const fsUrl = `${FIRESTORE_REST_FALLBACK_URL}?${FIRESTORE_REST_KEY_PARAM}&t=${Date.now()}`;
-                const fsRes = await fetch(fsUrl, {
-                    method: "GET",
-                    cache: "no-store"
-                });
+            if (fsSettled.status === "fulfilled") {
+                const fsRes = fsSettled.value;
                 if (fsRes.ok) {
                     fetchedAny = true;
-                    const fsDoc = await fsRes.json();
+                    const fsDoc = await fsRes.json().catch(() => null);
                     considerCandidate(decodeFirestoreRestDoc(fsDoc));
+                } else if (!fetchedAny) {
+                    lastErrCode = `Firestore HTTP ${fsRes.status}`;
                 }
-            } catch (_) {}
+            }
 
             if (bestData) {
                 setCloudBadge("live", "Realtime Sync");
@@ -378,7 +391,7 @@
                 setCloudBadge("live", "Realtime Sync");
                 return { ok: true, data: null };
             }
-            return { ok: false, data: null, error: lastErrCode || "Cek Rules RTDB" };
+            return { ok: false, data: null, error: lastErrCode || "Cek Rules Firebase" };
         }
 
         function startRealtimeListeners() {
@@ -479,32 +492,39 @@
         }
 
         async function initCrossDeviceSync() {
-            const cfg = resolveFirebaseConfig();
-            if (cfg && cfg.apiKey) {
-                try {
-                    const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
-                    const auth = getAuth(app);
-                    if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-                        await signInWithCustomToken(auth, __initial_auth_token);
-                    } else {
-                        await signInAnonymously(auth);
-                    }
-                    cloudUser = auth.currentUser;
-                } catch (_) {}
+            if (syncReadyPromise) {
+                return syncReadyPromise;
             }
-
-            startRealtimeListeners();
-            const pullRes = await pullLatestCloudSnapshot(false);
-            const remoteData = pullRes && pullRes.ok ? pullRes.data : null;
-
-            if (typeof window.getCurrentStateSnapshot === "function") {
-                const localSnap = window.getCurrentStateSnapshot();
-                const remoteTs = Number(remoteData?.updatedAt) || 0;
-                const localTs = Number(localSnap?.updatedAt) || 0;
-                if (!remoteData || localTs > remoteTs) {
-                    await pushStateToCloud(localSnap, true);
+            syncReadyPromise = (async () => {
+                const cfg = resolveFirebaseConfig();
+                if (cfg && cfg.apiKey) {
+                    try {
+                        const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
+                        const auth = getAuth(app);
+                        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                        cloudUser = auth.currentUser;
+                    } catch (_) {}
                 }
-            }
+
+                startRealtimeListeners();
+                const pullRes = await pullLatestCloudSnapshot(false);
+                const remoteData = pullRes && pullRes.ok ? pullRes.data : null;
+
+                if (typeof window.getCurrentStateSnapshot === "function") {
+                    const localSnap = window.getCurrentStateSnapshot();
+                    const remoteTs = Number(remoteData?.updatedAt) || 0;
+                    const localTs = Number(localSnap?.updatedAt) || 0;
+                    if (!remoteData || localTs > remoteTs) {
+                        await pushStateToCloud(localSnap, true);
+                    }
+                }
+                return pullRes;
+            })();
+            return syncReadyPromise;
         }
 
         window.gddCloudSync = {
@@ -2929,6 +2949,7 @@
 
             if (restoredUser) {
                 currentUser = restoredUser;
+                safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
                 enterAppShell();
             } else {
                 currentUser = null;
