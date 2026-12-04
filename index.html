@@ -285,7 +285,39 @@
                 lastPushErr = "Jaringan terblokir";
             }
 
+            if (!okAny) {
+                try {
+                    const fsFields = {
+                        roomId: { stringValue: String(payload.roomId || ROOM_ID) },
+                        updatedAt: { integerValue: String(Number(payload.updatedAt) || Date.now()) },
+                        rawJson: { stringValue: JSON.stringify(payload) }
+                    };
+                    const fsUrl = `${FIRESTORE_REST_FALLBACK_URL}?${FIRESTORE_REST_KEY_PARAM}`;
+                    const fsRes = await fetch(fsUrl, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ fields: fsFields })
+                    });
+                    if (fsRes.ok) {
+                        okAny = true;
+                        lastPushErr = "";
+                    } else if (!lastPushErr) {
+                        lastPushErr = `Firestore HTTP ${fsRes.status}`;
+                    }
+                } catch (_) {}
+            }
+
             return { ok: okAny, error: lastPushErr };
+        }
+
+        function decodeFirestoreRestDoc(docJson) {
+            try {
+                const rawJson = docJson?.fields?.rawJson?.stringValue;
+                if (!rawJson) return null;
+                return JSON.parse(rawJson);
+            } catch (_) {
+                return null;
+            }
         }
 
         async function pullFromRemoteEndpoints() {
@@ -322,6 +354,19 @@
             } catch (_) {
                 lastErrCode = "Jaringan terblokir";
             }
+
+            try {
+                const fsUrl = `${FIRESTORE_REST_FALLBACK_URL}?${FIRESTORE_REST_KEY_PARAM}&t=${Date.now()}`;
+                const fsRes = await fetch(fsUrl, {
+                    method: "GET",
+                    cache: "no-store"
+                });
+                if (fsRes.ok) {
+                    fetchedAny = true;
+                    const fsDoc = await fsRes.json();
+                    considerCandidate(decodeFirestoreRestDoc(fsDoc));
+                }
+            } catch (_) {}
 
             if (bestData) {
                 setCloudBadge("live", "Realtime Sync");
@@ -1458,13 +1503,14 @@
                 return fallback;
             }
         }
-
-        function saveState(broadcast = true) {
+        async function saveState(broadcast = true) {
             state.updatedAt = Date.now();
             const serialized = JSON.stringify(state);
             safeWriteStorage(STORAGE_KEY, serialized);
             if (window.gddCloudSync && typeof window.gddCloudSync.push === "function") {
-                window.gddCloudSync.push(state, true);
+                try {
+                    await window.gddCloudSync.push(state, true);
+                } catch (_) {}
             }
             if (broadcast && broadcastChannel) {
                 try {
@@ -1578,6 +1624,10 @@
                 }
                 applyRolePermissions();
                 renderActiveTab();
+            } else {
+                renderStockSummary();
+                renderStockList();
+                renderHistoryList();
             }
             return true;
         }
@@ -2851,6 +2901,15 @@
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
                 syncFromSharedStorage();
+                if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
+                    window.gddCloudSync.pull(true);
+                }
+            }
+        });
+
+        window.addEventListener('focus', () => {
+            if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
+                window.gddCloudSync.pull(false);
             }
         });
 
