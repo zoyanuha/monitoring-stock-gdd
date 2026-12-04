@@ -65,9 +65,10 @@
         let cloudDocRef = null;
         let unsubscribeCloud = null;
         let rtdbEventSource = null;
-        let rtdbPollTimer = null;
+        let pollTimer = null;
         let isApplyingRemote = false;
-        let lastCloudUpdatedAt = 0;
+        let isSyncBusy = false;
+        let lastCloudHash = "";
 
         /**
          * Memperbarui badge status sinkronisasi di header aplikasi.
@@ -78,15 +79,15 @@
             if (status === "live") {
                 badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0";
                 badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>${label}`;
+            } else if (status === "syncing") {
+                badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0";
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping"></span>${label}`;
             } else {
                 badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0";
                 badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>${label}`;
             }
         }
 
-        /**
-         * Mengambil konfigurasi Firebase dari environment, localStorage, atau konfigurasi tertanam.
-         */
         function resolveFirebaseConfig() {
             try {
                 if (typeof __firebase_config !== "undefined" && __firebase_config) {
@@ -163,17 +164,30 @@
                 : null;
         }
 
+        function computePayloadSignature(data) {
+            if (!data || typeof data !== "object") return "";
+            const itemsSig = Array.isArray(data.items)
+                ? data.items.map((i) => `${i.code}:${i.stock}:${i.updatedAt || 0}`).sort().join("|")
+                : "";
+            const txSig = Array.isArray(data.transactions)
+                ? data.transactions.map((t) => `${t.id}:${t.timestamp || 0}`).sort().join("|")
+                : "";
+            const accSig = Array.isArray(data.accounts)
+                ? data.accounts.map((a) => `${a.id}:${a.email}:${a.role}`).sort().join("|")
+                : "";
+            return `${Number(data.updatedAt) || 0}#${itemsSig}#${txSig}#${accSig}`;
+        }
+
         function applyRemotePayloadSafely(data) {
             if (!data || typeof data !== "object") return false;
-            const remoteTs = Number(data.updatedAt) || 0;
-            const localTs = Number(window.getCurrentStateUpdatedAt?.() || 0);
-            if (remoteTs <= localTs) return false;
-
             if (typeof window.applyRemoteCloudState === "function") {
                 isApplyingRemote = true;
-                lastCloudUpdatedAt = Math.max(lastCloudUpdatedAt, remoteTs);
                 try {
-                    return Boolean(window.applyRemoteCloudState(data));
+                    const changed = Boolean(window.applyRemoteCloudState(data));
+                    if (changed && typeof window.getCurrentStateSnapshot === "function") {
+                        lastCloudHash = computePayloadSignature(window.getCurrentStateSnapshot());
+                    }
+                    return changed;
                 } finally {
                     isApplyingRemote = false;
                 }
@@ -182,14 +196,14 @@
         }
 
         async function pushToRemoteEndpoints(payload) {
-            try {
-                const res = await fetch(RTDB_ROOM_URL, {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(payload)
-                });
-                if (res.ok) return true;
-            } catch (_) {}
+            let okAny = false;
+
+            if (cloudDocRef) {
+                try {
+                    await setDoc(cloudDocRef, payload, { merge: true });
+                    okAny = true;
+                } catch (_) {}
+            }
 
             try {
                 const res = await fetch(FIRESTORE_REST_ROOM_URL, {
@@ -202,23 +216,50 @@
                             accounts: serializeFirestoreValue(payload.accounts),
                             items: serializeFirestoreValue(payload.items),
                             transactions: serializeFirestoreValue(payload.transactions),
+                            deletedItemIds: serializeFirestoreValue(payload.deletedItemIds || []),
+                            deletedTxIds: serializeFirestoreValue(payload.deletedTxIds || []),
                             updatedBy: serializeFirestoreValue(payload.updatedBy)
                         }
                     })
                 });
-                return res.ok;
-            } catch (_) {
-                return false;
-            }
+                if (res.ok) okAny = true;
+            } catch (_) {}
+
+            try {
+                const res = await fetch(RTDB_ROOM_URL, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) okAny = true;
+            } catch (_) {}
+
+            return okAny;
         }
 
         async function pullFromRemoteEndpoints() {
+            let fetchedAny = false;
+
+            if (cloudDocRef) {
+                try {
+                    const snap = await getDoc(cloudDocRef);
+                    fetchedAny = true;
+                    if (snap.exists()) {
+                        const data = snap.data();
+                        setCloudBadge("live", "Realtime Sync");
+                        applyRemotePayloadSafely(data);
+                        return data;
+                    }
+                } catch (_) {}
+            }
+
             try {
-                const res = await fetch(FIRESTORE_REST_ROOM_URL, {
+                const res = await fetch(`${FIRESTORE_REST_ROOM_URL}?t=${Date.now()}`, {
                     method: "GET",
                     cache: "no-store"
                 });
                 if (res.ok) {
+                    fetchedAny = true;
                     const docJson = await res.json();
                     const parsedPayload = parseFirestoreDocToPayload(docJson);
                     if (parsedPayload) {
@@ -226,6 +267,8 @@
                         applyRemotePayloadSafely(parsedPayload);
                         return parsedPayload;
                     }
+                } else if (res.status === 404) {
+                    fetchedAny = true;
                 }
             } catch (_) {}
 
@@ -234,14 +277,20 @@
                     method: "GET",
                     cache: "no-store"
                 });
-                if (!res.ok) return null;
-                const data = await res.json();
-                if (data && typeof data === "object") {
-                    setCloudBadge("live", "Realtime Sync");
-                    applyRemotePayloadSafely(data);
-                    return data;
+                if (res.ok) {
+                    fetchedAny = true;
+                    const data = await res.json();
+                    if (data && typeof data === "object") {
+                        setCloudBadge("live", "Realtime Sync");
+                        applyRemotePayloadSafely(data);
+                        return data;
+                    }
                 }
             } catch (_) {}
+
+            if (fetchedAny) {
+                setCloudBadge("live", "Realtime Sync");
+            }
             return null;
         }
 
@@ -260,124 +309,126 @@
                                 setCloudBadge("live", "Realtime Sync");
                                 applyRemotePayloadSafely(parsed.data);
                             } else {
-                                pullFromRemoteEndpoints();
+                                pullLatestCloudSnapshot();
                             }
                         } catch (_) {}
                     });
                     es.addEventListener("patch", () => {
                         setCloudBadge("live", "Realtime Sync");
-                        pullFromRemoteEndpoints();
+                        pullLatestCloudSnapshot();
                     });
                     es.onerror = () => {};
                     rtdbEventSource = es;
                 }
             } catch (_) {}
 
-            if (rtdbPollTimer) {
-                clearInterval(rtdbPollTimer);
+            if (pollTimer) {
+                clearInterval(pollTimer);
             }
-            rtdbPollTimer = setInterval(() => {
-                if (!document.hidden) {
-                    pullFromRemoteEndpoints();
+            pollTimer = setInterval(() => {
+                if (!document.hidden && !isSyncBusy) {
+                    pullLatestCloudSnapshot();
                 }
-            }, 2500);
+            }, 2000);
         }
 
-        async function pushStateToCloud(snapshot) {
-            if (isApplyingRemote || !snapshot) return;
-            const ts = Number(snapshot.updatedAt) || Date.now();
-            if (ts <= lastCloudUpdatedAt) return;
+        async function pushStateToCloud(snapshot, force = false) {
+            if (isApplyingRemote || !snapshot) return false;
+            const sig = computePayloadSignature(snapshot);
+            if (!force && sig === lastCloudHash) return true;
 
-            lastCloudUpdatedAt = ts;
-            const payload = {
-                roomId: ROOM_ID,
-                updatedAt: ts,
-                accounts: Array.isArray(snapshot.accounts) ? snapshot.accounts : [],
-                items: Array.isArray(snapshot.items) ? snapshot.items : [],
-                transactions: Array.isArray(snapshot.transactions) ? snapshot.transactions : [],
-                updatedBy: cloudUser?.uid || "web-device"
-            };
+            isSyncBusy = true;
+            setCloudBadge("syncing", "Menyinkronkan...");
+            try {
+                const payload = {
+                    roomId: ROOM_ID,
+                    updatedAt: Number(snapshot.updatedAt) || Date.now(),
+                    accounts: Array.isArray(snapshot.accounts) ? snapshot.accounts : [],
+                    items: Array.isArray(snapshot.items) ? snapshot.items : [],
+                    transactions: Array.isArray(snapshot.transactions) ? snapshot.transactions : [],
+                    deletedItemIds: Array.isArray(snapshot.deletedItemIds) ? snapshot.deletedItemIds : [],
+                    deletedTxIds: Array.isArray(snapshot.deletedTxIds) ? snapshot.deletedTxIds : [],
+                    updatedBy: cloudUser?.uid || window.__gddDeviceId || "web-device"
+                };
 
-            let pushed = await pushToRemoteEndpoints(payload);
-            if (pushed) {
-                setCloudBadge("live", "Realtime Sync");
-            }
-
-            if (cloudDocRef && cloudUser) {
-                try {
-                    await setDoc(cloudDocRef, payload, { merge: true });
-                    pushed = true;
+                const pushed = await pushToRemoteEndpoints(payload);
+                if (pushed) {
+                    lastCloudHash = sig;
                     setCloudBadge("live", "Realtime Sync");
-                } catch (_) {}
-            }
-
-            if (!pushed && !cloudDocRef) {
-                setCloudBadge("local", "Lokal");
+                    return true;
+                } else {
+                    setCloudBadge("local", "Lokal • Cek Rules Firebase");
+                    return false;
+                }
+            } finally {
+                isSyncBusy = false;
             }
         }
 
-        async function pullLatestCloudSnapshot() {
-            await pullFromRemoteEndpoints();
-
-            if (cloudDocRef && cloudUser) {
-                try {
-                    const snap = await getDoc(cloudDocRef);
-                    if (snap.exists()) {
-                        const data = snap.data();
-                        setCloudBadge("live", "Realtime Sync");
-                        applyRemotePayloadSafely(data);
+        async function pullLatestCloudSnapshot(manual = false) {
+            if (isSyncBusy && !manual) return null;
+            isSyncBusy = true;
+            if (manual) {
+                setCloudBadge("syncing", "Menarik Data...");
+            }
+            try {
+                const remoteData = await pullFromRemoteEndpoints();
+                if (!remoteData && typeof window.getCurrentStateSnapshot === "function") {
+                    const localSnap = window.getCurrentStateSnapshot();
+                    if (localSnap && (localSnap.items.length > 0 || localSnap.transactions.length > 0)) {
+                        await pushStateToCloud(localSnap, true);
                     }
-                } catch (_) {}
+                }
+                return remoteData;
+            } finally {
+                isSyncBusy = false;
             }
         }
 
         async function initCrossDeviceSync() {
+            const cfg = resolveFirebaseConfig();
+            if (cfg && cfg.apiKey) {
+                try {
+                    const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
+                    cloudDb = getFirestore(app);
+                    cloudDocRef = doc(cloudDb, "artifacts", APP_ID, "public", "data", ROOM_ID);
+
+                    try {
+                        cloudAuth = getAuth(app);
+                        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+                            await signInWithCustomToken(cloudAuth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(cloudAuth);
+                        }
+                        cloudUser = cloudAuth.currentUser;
+                    } catch (_) {}
+
+                    if (unsubscribeCloud) {
+                        unsubscribeCloud();
+                    }
+                    unsubscribeCloud = onSnapshot(
+                        cloudDocRef,
+                        (docSnap) => {
+                            if (!docSnap.exists()) return;
+                            setCloudBadge("live", "Realtime Sync");
+                            applyRemotePayloadSafely(docSnap.data());
+                        },
+                        () => {}
+                    );
+                } catch (_) {}
+            }
+
             startRealtimeListeners();
-            await pullLatestCloudSnapshot();
+            const remoteData = await pullLatestCloudSnapshot(false);
 
             if (typeof window.getCurrentStateSnapshot === "function") {
                 const localSnap = window.getCurrentStateSnapshot();
-                if (localSnap && (Number(localSnap.updatedAt) || 0) > lastCloudUpdatedAt) {
-                    await pushStateToCloud(localSnap);
+                const remoteTs = Number(remoteData?.updatedAt) || 0;
+                const localTs = Number(localSnap?.updatedAt) || 0;
+                if (!remoteData || localTs > remoteTs) {
+                    await pushStateToCloud(localSnap, true);
                 }
             }
-
-            const cfg = resolveFirebaseConfig();
-            if (!cfg || !cfg.apiKey) return;
-
-            try {
-                const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
-                cloudAuth = getAuth(app);
-
-                if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-                    await signInWithCustomToken(cloudAuth, __initial_auth_token);
-                } else {
-                    await signInAnonymously(cloudAuth);
-                }
-
-                cloudUser = cloudAuth.currentUser;
-                if (!cloudUser) return;
-
-                cloudDb = getFirestore(app);
-                cloudDocRef = doc(cloudDb, "artifacts", APP_ID, "public", "data", ROOM_ID);
-
-                setCloudBadge("live", "Realtime Sync");
-                await pullLatestCloudSnapshot();
-
-                if (unsubscribeCloud) {
-                    unsubscribeCloud();
-                }
-
-                unsubscribeCloud = onSnapshot(
-                    cloudDocRef,
-                    (docSnap) => {
-                        if (!docSnap.exists()) return;
-                        setCloudBadge("live", "Realtime Sync");
-                        applyRemotePayloadSafely(docSnap.data());
-                    },
-                    () => {}
-                );
-            } catch (_) {}
         }
 
         window.gddCloudSync = {
@@ -386,14 +437,22 @@
             init: initCrossDeviceSync
         };
 
-        window.addEventListener("DOMContentLoaded", () => {
+        if (document.readyState === "loading") {
+            window.addEventListener("DOMContentLoaded", () => {
+                initCrossDeviceSync();
+            });
+        } else {
             initCrossDeviceSync();
-        });
+        }
 
         document.addEventListener("visibilitychange", () => {
             if (!document.hidden) {
-                pullLatestCloudSnapshot();
+                pullLatestCloudSnapshot(false);
             }
+        });
+
+        window.addEventListener("focus", () => {
+            pullLatestCloudSnapshot(false);
         });
     </script>
 
@@ -532,6 +591,10 @@
                 </div>
 
                 <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="manualCloudSyncNow()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700 hover:border-blue-500 transition" title="Sinkronkan Data Sekarang">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                        <span class="hidden md:inline">Sync</span>
+                    </button>
                     <span id="role-badge" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30">
                         KEY ADMIN
                     </span>
@@ -1111,6 +1174,7 @@
         const STORAGE_KEY = 'gdd_stock_system_v1';
         const SESSION_KEY = 'gdd_stock_session_v1';
         const ROOM_KEY = 'gdd_stock_gedung_d_room_v1';
+        const DEVICE_ID_KEY = 'gdd_device_id_v1';
 
         const memoryStorage = {};
         function safeReadStorage(key) {
@@ -1141,6 +1205,17 @@
             delete memoryStorage[key];
         }
 
+        function getOrCreateDeviceId() {
+            let id = safeReadStorage(DEVICE_ID_KEY);
+            if (!id) {
+                id = `dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                safeWriteStorage(DEVICE_ID_KEY, id);
+            }
+            window.__gddDeviceId = id;
+            return id;
+        }
+        getOrCreateDeviceId();
+
         const broadcastChannel = ('BroadcastChannel' in window)
             ? new BroadcastChannel(`gdd_channel_${ROOM_KEY}`)
             : null;
@@ -1151,24 +1226,26 @@
                 name: 'Key Admin Gedung D',
                 email: 'keyadmin@gdd.local',
                 password: 'password123',
-                role: 'KEY_ADMIN'
+                role: 'KEY_ADMIN',
+                updatedAt: 1700000000000
             },
             {
                 id: 'acc-admin1',
                 name: 'Admin Gudang D',
                 email: 'admin@gdd.local',
                 password: 'password123',
-                role: 'ADMIN'
+                role: 'ADMIN',
+                updatedAt: 1700000000000
             }
         ];
 
         const DEFAULT_ITEMS = [
-            { id: 'GDD-001', code: 'GDD-001', name: 'Sarung Tangan Nitrile', unit: 'box', stock: 8, minStock: 10 },
-            { id: 'GDD-002', code: 'GDD-002', name: 'Masker Medis 3-Ply', unit: 'box', stock: 25, minStock: 10 },
-            { id: 'GDD-003', code: 'GDD-003', name: 'Kain Majun Putih', unit: 'pack', stock: 4, minStock: 8 },
-            { id: 'GDD-004', code: 'GDD-004', name: 'Label Barcode Thermal', unit: 'roll', stock: 40, minStock: 12 },
-            { id: 'GDD-005', code: 'GDD-005', name: 'Helm Safety Proyek', unit: 'pcs', stock: 15, minStock: 5 },
-            { id: 'GDD-006', code: 'GDD-006', name: 'Kacamata Safety Bening', unit: 'pcs', stock: 30, minStock: 10 }
+            { id: 'GDD-001', code: 'GDD-001', name: 'Sarung Tangan Nitrile', unit: 'box', stock: 8, minStock: 10, updatedAt: 1700000000000 },
+            { id: 'GDD-002', code: 'GDD-002', name: 'Masker Medis 3-Ply', unit: 'box', stock: 25, minStock: 10, updatedAt: 1700000000000 },
+            { id: 'GDD-003', code: 'GDD-003', name: 'Kain Majun Putih', unit: 'pack', stock: 4, minStock: 8, updatedAt: 1700000000000 },
+            { id: 'GDD-004', code: 'GDD-004', name: 'Label Barcode Thermal', unit: 'roll', stock: 40, minStock: 12, updatedAt: 1700000000000 },
+            { id: 'GDD-005', code: 'GDD-005', name: 'Helm Safety Proyek', unit: 'pcs', stock: 15, minStock: 5, updatedAt: 1700000000000 },
+            { id: 'GDD-006', code: 'GDD-006', name: 'Kacamata Safety Bening', unit: 'pcs', stock: 30, minStock: 10, updatedAt: 1700000000000 }
         ];
 
         const DEFAULT_TRANSACTIONS = [
@@ -1186,27 +1263,143 @@
                 note: 'Stok awal Gedung D',
                 userName: 'Key Admin Gedung D',
                 userRole: 'KEY_ADMIN',
-                timestamp: Date.now() - 86400000
+                timestamp: 1700000000000
             }
         ];
 
         function createInitialState() {
             return {
-                updatedAt: Date.now(),
+                updatedAt: 1700000000000,
                 accounts: DEFAULT_ACCOUNTS.map((a) => ({ ...a })),
                 items: DEFAULT_ITEMS.map((i) => ({ ...i })),
-                transactions: DEFAULT_TRANSACTIONS.map((t) => ({ ...t }))
+                transactions: DEFAULT_TRANSACTIONS.map((t) => ({ ...t })),
+                deletedItemIds: [],
+                deletedTxIds: []
             };
         }
 
         function normalizeState(parsed) {
+            const fallbackTs = Number(parsed?.updatedAt) || 1700000000000;
             return {
-                updatedAt: Number(parsed?.updatedAt) || Date.now(),
+                updatedAt: fallbackTs,
                 accounts: Array.isArray(parsed?.accounts) && parsed.accounts.length > 0
-                    ? parsed.accounts
+                    ? parsed.accounts.map((a) => ({
+                        ...a,
+                        updatedAt: Number(a.updatedAt) || fallbackTs
+                    }))
                     : DEFAULT_ACCOUNTS.map((a) => ({ ...a })),
-                items: Array.isArray(parsed?.items) ? parsed.items : DEFAULT_ITEMS.map((i) => ({ ...i })),
-                transactions: Array.isArray(parsed?.transactions) ? parsed.transactions : []
+                items: Array.isArray(parsed?.items)
+                    ? parsed.items.map((i) => ({
+                        ...i,
+                        id: String(i.id || i.code || '').toUpperCase(),
+                        code: String(i.code || i.id || '').toUpperCase(),
+                        stock: Number(i.stock) || 0,
+                        minStock: Number(i.minStock) || 0,
+                        updatedAt: Number(i.updatedAt) || fallbackTs
+                    }))
+                    : DEFAULT_ITEMS.map((i) => ({ ...i })),
+                transactions: Array.isArray(parsed?.transactions)
+                    ? parsed.transactions.map((t) => ({
+                        ...t,
+                        timestamp: Number(t.timestamp) || fallbackTs
+                    }))
+                    : [],
+                deletedItemIds: Array.isArray(parsed?.deletedItemIds) ? parsed.deletedItemIds : [],
+                deletedTxIds: Array.isArray(parsed?.deletedTxIds) ? parsed.deletedTxIds : []
+            };
+        }
+
+        /**
+         * Menggabungkan state lokal dan remote secara deterministik (per item & per transaksi)
+         * sehingga pembaruan stok dan transaksi dari 2 perangkat tidak saling menimpa.
+         */
+        function mergeStatesSmartly(localSt, remoteSt) {
+            const deletedItems = new Set([
+                ...(Array.isArray(localSt.deletedItemIds) ? localSt.deletedItemIds : []),
+                ...(Array.isArray(remoteSt.deletedItemIds) ? remoteSt.deletedItemIds : [])
+            ]);
+            const deletedTxs = new Set([
+                ...(Array.isArray(localSt.deletedTxIds) ? localSt.deletedTxIds : []),
+                ...(Array.isArray(remoteSt.deletedTxIds) ? remoteSt.deletedTxIds : [])
+            ]);
+
+            // 1. Gabungkan daftar akun
+            const accMap = new Map();
+            localSt.accounts.forEach((a) => accMap.set(a.id, { ...a }));
+            remoteSt.accounts.forEach((a) => {
+                const existing = accMap.get(a.id);
+                if (!existing || (Number(a.updatedAt) || 0) >= (Number(existing.updatedAt) || 0)) {
+                    accMap.set(a.id, { ...a });
+                }
+            });
+
+            // 2. Gabungkan master barang & stok terkini berdasarkan updatedAt per barang
+            const itemMap = new Map();
+            localSt.items.forEach((item) => {
+                if (!deletedItems.has(item.id)) {
+                    itemMap.set(item.id, { ...item });
+                }
+            });
+            remoteSt.items.forEach((item) => {
+                if (deletedItems.has(item.id)) return;
+                const existing = itemMap.get(item.id);
+                if (!existing || (Number(item.updatedAt) || 0) >= (Number(existing.updatedAt) || 0)) {
+                    itemMap.set(item.id, { ...item });
+                }
+            });
+
+            // 3. Gabungkan riwayat transaksi unik berdasarkan ID transaksi
+            const txMap = new Map();
+            localSt.transactions.forEach((tx) => {
+                if (!deletedTxs.has(tx.id)) {
+                    txMap.set(tx.id, { ...tx });
+                }
+            });
+            remoteSt.transactions.forEach((tx) => {
+                if (!deletedTxs.has(tx.id) && !txMap.has(tx.id)) {
+                    txMap.set(tx.id, { ...tx });
+                }
+            });
+
+            const mergedTransactions = Array.from(txMap.values())
+                .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+
+            // 4. Pastikan transaksi terbaru ikut memperbarui stok barang jika timestamp transaksi lebih baru dari item.updatedAt
+            const latestTxByItem = new Map();
+            mergedTransactions.forEach((tx) => {
+                const code = String(tx.itemCode || tx.itemId || '').toUpperCase();
+                if (!code) return;
+                const prev = latestTxByItem.get(code);
+                if (!prev || (Number(tx.timestamp) || 0) > (Number(prev.timestamp) || 0)) {
+                    latestTxByItem.set(code, tx);
+                }
+            });
+
+            latestTxByItem.forEach((tx, code) => {
+                const item = itemMap.get(code);
+                if (item && (Number(tx.timestamp) || 0) > (Number(item.updatedAt) || 0)) {
+                    itemMap.set(code, {
+                        ...item,
+                        stock: Number(tx.stockAfter) || 0,
+                        updatedAt: Number(tx.timestamp) || item.updatedAt
+                    });
+                }
+            });
+
+            const mergedItems = Array.from(itemMap.values());
+            const mergedAccounts = Array.from(accMap.values());
+            const maxUpdatedAt = Math.max(
+                Number(localSt.updatedAt) || 0,
+                Number(remoteSt.updatedAt) || 0
+            );
+
+            return {
+                updatedAt: maxUpdatedAt,
+                accounts: mergedAccounts,
+                items: mergedItems,
+                transactions: mergedTransactions,
+                deletedItemIds: Array.from(deletedItems).slice(-100),
+                deletedTxIds: Array.from(deletedTxs).slice(-200)
             };
         }
 
@@ -1231,7 +1424,7 @@
             const serialized = JSON.stringify(state);
             safeWriteStorage(STORAGE_KEY, serialized);
             if (window.gddCloudSync && typeof window.gddCloudSync.push === "function") {
-                window.gddCloudSync.push(state);
+                window.gddCloudSync.push(state, true);
             }
             if (broadcast && broadcastChannel) {
                 try {
@@ -1243,10 +1436,24 @@
         function applyRemoteCloudState(remoteData) {
             if (!remoteData) return false;
             const incoming = normalizeState(remoteData);
-            if ((incoming.updatedAt || 0) <= (state.updatedAt || 0)) {
+            const beforeSig = JSON.stringify({
+                items: state.items,
+                transactions: state.transactions,
+                accounts: state.accounts
+            });
+
+            const merged = mergeStatesSmartly(state, incoming);
+            const afterSig = JSON.stringify({
+                items: merged.items,
+                transactions: merged.transactions,
+                accounts: merged.accounts
+            });
+
+            if (beforeSig === afterSig) {
                 return false;
             }
-            state = incoming;
+
+            state = merged;
             safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
 
             if (currentUser) {
@@ -1266,28 +1473,26 @@
         window.getCurrentStateSnapshot = () => state;
         window.applyRemoteCloudState = applyRemoteCloudState;
 
+        async function manualCloudSyncNow() {
+            if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
+                await window.gddCloudSync.pull(true);
+            }
+            if (window.gddCloudSync && typeof window.gddCloudSync.push === "function") {
+                await window.gddCloudSync.push(state, true);
+            }
+            renderActiveTab();
+            showToast('Sinkronisasi data selesai.', 'success');
+        }
+
         function syncFromSharedStorage() {
             if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
-                window.gddCloudSync.pull();
+                window.gddCloudSync.pull(false);
             }
             const raw = safeReadStorage(STORAGE_KEY);
             if (!raw) return false;
             try {
                 const incoming = normalizeState(JSON.parse(raw));
-                if ((incoming.updatedAt || 0) > (state.updatedAt || 0)) {
-                    state = incoming;
-                    if (currentUser) {
-                        const refreshedUser = state.accounts.find((a) => a.id === currentUser.id);
-                        if (refreshedUser) {
-                            currentUser = { ...refreshedUser };
-                            safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
-                            updateUserHeader();
-                        }
-                        applyRolePermissions();
-                        renderActiveTab();
-                    }
-                    return true;
-                }
+                return applyRemoteCloudState(incoming);
             } catch (_) {}
             return false;
         }
@@ -1651,7 +1856,8 @@
                         code,
                         name,
                         unit,
-                        minStock
+                        minStock,
+                        updatedAt: Date.now()
                     };
                     showToast(`Barang "${code}" diperbarui.`, 'success');
                 }
@@ -1662,7 +1868,8 @@
                     name,
                     unit,
                     stock: 0,
-                    minStock
+                    minStock,
+                    updatedAt: Date.now()
                 });
                 showToast(`Barang "${code}" ditambahkan.`, 'success');
             }
@@ -1684,6 +1891,10 @@
                 `Hapus barang "${item.code} - ${item.name}" dari daftar stok?`,
                 () => {
                     state.items = state.items.filter((i) => i.id !== itemId);
+                    if (!Array.isArray(state.deletedItemIds)) state.deletedItemIds = [];
+                    if (!state.deletedItemIds.includes(itemId)) {
+                        state.deletedItemIds.push(itemId);
+                    }
                     saveState(true);
                     showToast(`Barang "${item.code}" dihapus.`, 'success');
                     renderStockList();
@@ -1824,13 +2035,18 @@
 
                         if (!code || !name) return;
 
+                        if (Array.isArray(state.deletedItemIds)) {
+                            state.deletedItemIds = state.deletedItemIds.filter((delId) => delId !== code);
+                        }
+
                         itemMap.set(code, {
                             id: code,
                             code,
                             name,
                             unit,
                             stock: stockVal,
-                            minStock: minVal
+                            minStock: minVal,
+                            updatedAt: Date.now()
                         });
                         importedCount += 1;
                     });
@@ -1959,12 +2175,12 @@
                 showToast(`Stok ${item.code} tidak mencukupi (tersedia ${stockBefore} ${item.unit}).`, 'error');
                 return;
             }
-
+            const nowTs = Date.now();
             const stockAfter = txMode === 'IN' ? stockBefore + qty : stockBefore - qty;
-            state.items[idx] = { ...item, stock: stockAfter };
+            state.items[idx] = { ...item, stock: stockAfter, updatedAt: nowTs };
 
             const txRecord = {
-                id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                id: `tx-${nowTs}-${Math.random().toString(36).slice(2, 7)}`,
                 itemId: item.id,
                 itemCode: item.code,
                 itemName: item.name,
@@ -1977,7 +2193,7 @@
                 note,
                 userName: currentUser.name,
                 userRole: currentUser.role,
-                timestamp: Date.now()
+                timestamp: nowTs
             };
 
             state.transactions.unshift(txRecord);
@@ -2203,6 +2419,10 @@
                 `Hapus catatan transaksi ${tx.type} (${tx.itemCode} - ${tx.qty} ${tx.unit})?`,
                 () => {
                     state.transactions = state.transactions.filter((t) => t.id !== txId);
+                    if (!Array.isArray(state.deletedTxIds)) state.deletedTxIds = [];
+                    if (!state.deletedTxIds.includes(txId)) {
+                        state.deletedTxIds.push(txId);
+                    }
                     saveState(true);
                     renderHistoryList();
                     showToast('Catatan riwayat dihapus.', 'success');
@@ -2314,7 +2534,8 @@
                 name,
                 email,
                 password,
-                role
+                role,
+                updatedAt: Date.now()
             });
 
             saveState(true);
@@ -2364,7 +2585,7 @@
             const idx = state.accounts.findIndex((a) => a.id === id);
             if (idx === -1) return;
 
-            state.accounts[idx] = { ...state.accounts[idx], name, email, password, role };
+            state.accounts[idx] = { ...state.accounts[idx], name, email, password, role, updatedAt: Date.now() };
             if (currentUser && currentUser.id === id) {
                 currentUser = { ...state.accounts[idx] };
                 safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
