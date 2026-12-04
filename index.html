@@ -239,6 +239,7 @@
 
         async function pullFromRemoteEndpoints() {
             let fetchedAny = false;
+            let lastErrCode = "";
 
             if (cloudDocRef) {
                 try {
@@ -248,9 +249,11 @@
                         const data = snap.data();
                         setCloudBadge("live", "Realtime Sync");
                         applyRemotePayloadSafely(data);
-                        return data;
+                        return { ok: true, data };
                     }
-                } catch (_) {}
+                } catch (err) {
+                    lastErrCode = err?.code || "firestore-sdk-blocked";
+                }
             }
 
             try {
@@ -265,12 +268,16 @@
                     if (parsedPayload) {
                         setCloudBadge("live", "Realtime Sync");
                         applyRemotePayloadSafely(parsedPayload);
-                        return parsedPayload;
+                        return { ok: true, data: parsedPayload };
                     }
                 } else if (res.status === 404) {
                     fetchedAny = true;
+                } else {
+                    lastErrCode = `HTTP ${res.status}`;
                 }
-            } catch (_) {}
+            } catch (_) {
+                lastErrCode = lastErrCode || "network-error";
+            }
 
             try {
                 const res = await fetch(`${RTDB_ROOM_URL}?t=${Date.now()}`, {
@@ -283,15 +290,18 @@
                     if (data && typeof data === "object") {
                         setCloudBadge("live", "Realtime Sync");
                         applyRemotePayloadSafely(data);
-                        return data;
+                        return { ok: true, data };
                     }
+                } else if (!fetchedAny) {
+                    lastErrCode = lastErrCode || `RTDB ${res.status}`;
                 }
             } catch (_) {}
 
             if (fetchedAny) {
                 setCloudBadge("live", "Realtime Sync");
+                return { ok: true, data: null };
             }
-            return null;
+            return { ok: false, data: null, error: lastErrCode || "Cek Rules Firebase" };
         }
 
         function startRealtimeListeners() {
@@ -372,14 +382,20 @@
                 setCloudBadge("syncing", "Menarik Data...");
             }
             try {
-                const remoteData = await pullFromRemoteEndpoints();
+                const result = await pullFromRemoteEndpoints();
+                if (!result.ok) {
+                    setCloudBadge("local", `Lokal • ${result.error || "Cek Rules Firebase"}`);
+                    return { ok: false, error: result.error };
+                }
+                const remoteData = result.data;
                 if (!remoteData && typeof window.getCurrentStateSnapshot === "function") {
                     const localSnap = window.getCurrentStateSnapshot();
                     if (localSnap && (localSnap.items.length > 0 || localSnap.transactions.length > 0)) {
-                        await pushStateToCloud(localSnap, true);
+                        const pushed = await pushStateToCloud(localSnap, true);
+                        return { ok: pushed, data: localSnap };
                     }
                 }
-                return remoteData;
+                return { ok: true, data: remoteData };
             } finally {
                 isSyncBusy = false;
             }
@@ -419,7 +435,8 @@
             }
 
             startRealtimeListeners();
-            const remoteData = await pullLatestCloudSnapshot(false);
+            const pullRes = await pullLatestCloudSnapshot(false);
+            const remoteData = pullRes && pullRes.ok ? pullRes.data : null;
 
             if (typeof window.getCurrentStateSnapshot === "function") {
                 const localSnap = window.getCurrentStateSnapshot();
@@ -1433,6 +1450,79 @@
             }
         }
 
+        let state = loadState();
+        let currentUser = null;
+        let currentTab = 'stock';
+        let filterLowStockOnly = false;
+        let txMode = 'IN';
+        let html5QrCode = null;
+        let isScanning = false;
+        let lastScannedCode = '';
+        let lastScanTime = 0;
+        let pendingConfirmAction = null;
+
+        function refreshIcons() {
+            try {
+                if (typeof lucide !== 'undefined' && typeof lucide.createIcons === 'function') {
+                    lucide.createIcons();
+                }
+            } catch (_) {}
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const colors = {
+                success: 'bg-emerald-600 text-white border-emerald-500',
+                error: 'bg-rose-600 text-white border-rose-500',
+                warning: 'bg-amber-600 text-white border-amber-500',
+                info: 'bg-slate-900 text-white border-slate-700'
+            };
+            const styleClass = colors[type] || colors.info;
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs sm:text-sm font-bold flex items-center justify-between gap-3 transition-all duration-300 ${styleClass}`;
+            toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        function togglePasswordVisibility(inputId, btnId) {
+            const input = document.getElementById(inputId);
+            const btn = document.getElementById(btnId);
+            if (!input || !btn) return;
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            const openIcon = btn.querySelector('[data-eye-icon="open"]');
+            const closedIcon = btn.querySelector('[data-eye-icon="closed"]');
+            if (openIcon) openIcon.classList.toggle('hidden', show);
+            if (closedIcon) closedIcon.classList.toggle('hidden', !show);
+        }
+
+        function syncFromSharedStorage() {
+            const raw = safeReadStorage(STORAGE_KEY);
+            if (!raw) return;
+            try {
+                const parsed = normalizeState(JSON.parse(raw));
+                state = mergeStatesSmartly(state, parsed);
+                if (currentUser) {
+                    const refreshed = state.accounts.find((a) => a.id === currentUser.id);
+                    if (refreshed) {
+                        currentUser = { ...refreshed };
+                        updateUserHeader();
+                    }
+                    applyRolePermissions();
+                    renderActiveTab();
+                }
+            } catch (_) {}
+        }
+
         function applyRemoteCloudState(remoteData) {
             if (!remoteData) return false;
             const incoming = normalizeState(remoteData);
@@ -1474,83 +1564,22 @@
         window.applyRemoteCloudState = applyRemoteCloudState;
 
         async function manualCloudSyncNow() {
+            let pullOk = false;
+            let pushOk = false;
+            let errDetail = '';
             if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
-                await window.gddCloudSync.pull(true);
+                const res = await window.gddCloudSync.pull(true);
+                pullOk = Boolean(res && res.ok);
+                if (res && res.error) errDetail = res.error;
             }
             if (window.gddCloudSync && typeof window.gddCloudSync.push === "function") {
-                await window.gddCloudSync.push(state, true);
+                pushOk = Boolean(await window.gddCloudSync.push(state, true));
             }
             renderActiveTab();
-            showToast('Sinkronisasi data selesai.', 'success');
-        }
-
-        function syncFromSharedStorage() {
-            if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
-                window.gddCloudSync.pull(false);
-            }
-            const raw = safeReadStorage(STORAGE_KEY);
-            if (!raw) return false;
-            try {
-                const incoming = normalizeState(JSON.parse(raw));
-                return applyRemoteCloudState(incoming);
-            } catch (_) {}
-            return false;
-        }
-
-        let state = loadState();
-        let currentUser = null;
-        let currentTab = 'stock';
-        let txMode = 'IN';
-        let filterLowStockOnly = false;
-        let pendingConfirmAction = null;
-
-        let html5QrCode = null;
-        let isScanning = false;
-        let lastScannedCode = '';
-        let lastScanTime = 0;
-
-        function refreshIcons() {
-            try {
-                if (window.lucide && typeof window.lucide.createIcons === 'function') {
-                    window.lucide.createIcons();
-                }
-            } catch (_) {}
-        }
-
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toast-container');
-            if (!container) return;
-
-            const styles = {
-                success: 'bg-emerald-900/95 text-emerald-50 border-emerald-700',
-                error: 'bg-rose-900/95 text-rose-50 border-rose-700',
-                warning: 'bg-amber-900/95 text-amber-50 border-amber-700',
-                info: 'bg-slate-900/95 text-slate-50 border-slate-700'
-            };
-
-            const toast = document.createElement('div');
-            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs sm:text-sm font-semibold transition-all duration-300 ${styles[type] || styles.info}`;
-            toast.textContent = message;
-            container.appendChild(toast);
-
-            setTimeout(() => {
-                toast.style.opacity = '0';
-                toast.style.transform = 'translateY(-8px)';
-                setTimeout(() => toast.remove(), 250);
-            }, 3000);
-        }
-
-        function togglePasswordVisibility(inputId, btnId) {
-            const input = document.getElementById(inputId);
-            const btn = document.getElementById(btnId);
-            if (!input || !btn) return;
-            const isHidden = input.type === 'password';
-            input.type = isHidden ? 'text' : 'password';
-            const openIcon = btn.querySelector('[data-eye-icon="open"]');
-            const closedIcon = btn.querySelector('[data-eye-icon="closed"]');
-            if (openIcon && closedIcon) {
-                openIcon.classList.toggle('hidden', isHidden);
-                closedIcon.classList.toggle('hidden', !isHidden);
+            if (pullOk || pushOk) {
+                showToast('Sinkronisasi cloud berhasil terhubung.', 'success');
+            } else {
+                showToast(`Gagal terhubung ke Firebase (${errDetail || 'Cek Rules Firestore'}). Data hanya tersimpan lokal.`, 'error');
             }
         }
 
