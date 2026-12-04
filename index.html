@@ -55,6 +55,7 @@
         };
 
         const FIRESTORE_REST_ROOM_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/artifacts/${APP_ID}/public/data/${ROOM_ID}`;
+        const FIRESTORE_REST_KEY_PARAM = `key=${encodeURIComponent(EMBEDDED_FIREBASE_CONFIG.apiKey)}`;
         const RTDB_BASE_URL = EMBEDDED_FIREBASE_CONFIG.databaseURL || `https://${FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`;
         const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
         const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
@@ -197,44 +198,57 @@
 
         async function pushToRemoteEndpoints(payload) {
             let okAny = false;
+            let lastPushErr = "";
 
             if (cloudDocRef) {
                 try {
                     await setDoc(cloudDocRef, payload, { merge: true });
                     okAny = true;
+                } catch (err) {
+                    lastPushErr = err?.code || err?.message || "sdk-write-error";
+                }
+            }
+
+            if (!okAny) {
+                try {
+                    const res = await fetch(`${FIRESTORE_REST_ROOM_URL}?${FIRESTORE_REST_KEY_PARAM}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            fields: {
+                                roomId: serializeFirestoreValue(payload.roomId),
+                                updatedAt: serializeFirestoreValue(payload.updatedAt),
+                                accounts: serializeFirestoreValue(payload.accounts),
+                                items: serializeFirestoreValue(payload.items),
+                                transactions: serializeFirestoreValue(payload.transactions),
+                                deletedItemIds: serializeFirestoreValue(payload.deletedItemIds || []),
+                                deletedTxIds: serializeFirestoreValue(payload.deletedTxIds || []),
+                                updatedBy: serializeFirestoreValue(payload.updatedBy)
+                            }
+                        })
+                    });
+                    if (res.ok) {
+                        okAny = true;
+                    } else {
+                        lastPushErr = lastPushErr || `HTTP ${res.status}`;
+                    }
+                } catch (_) {
+                    lastPushErr = lastPushErr || "network-blocked";
+                }
+            }
+
+            if (!okAny) {
+                try {
+                    const res = await fetch(RTDB_ROOM_URL, {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                    if (res.ok) okAny = true;
                 } catch (_) {}
             }
 
-            try {
-                const res = await fetch(FIRESTORE_REST_ROOM_URL, {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        fields: {
-                            roomId: serializeFirestoreValue(payload.roomId),
-                            updatedAt: serializeFirestoreValue(payload.updatedAt),
-                            accounts: serializeFirestoreValue(payload.accounts),
-                            items: serializeFirestoreValue(payload.items),
-                            transactions: serializeFirestoreValue(payload.transactions),
-                            deletedItemIds: serializeFirestoreValue(payload.deletedItemIds || []),
-                            deletedTxIds: serializeFirestoreValue(payload.deletedTxIds || []),
-                            updatedBy: serializeFirestoreValue(payload.updatedBy)
-                        }
-                    })
-                });
-                if (res.ok) okAny = true;
-            } catch (_) {}
-
-            try {
-                const res = await fetch(RTDB_ROOM_URL, {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(payload)
-                });
-                if (res.ok) okAny = true;
-            } catch (_) {}
-
-            return okAny;
+            return { ok: okAny, error: lastPushErr };
         }
 
         async function pullFromRemoteEndpoints() {
@@ -256,46 +270,50 @@
                 }
             }
 
-            try {
-                const res = await fetch(`${FIRESTORE_REST_ROOM_URL}?t=${Date.now()}`, {
-                    method: "GET",
-                    cache: "no-store"
-                });
-                if (res.ok) {
-                    fetchedAny = true;
-                    const docJson = await res.json();
-                    const parsedPayload = parseFirestoreDocToPayload(docJson);
-                    if (parsedPayload) {
-                        setCloudBadge("live", "Realtime Sync");
-                        applyRemotePayloadSafely(parsedPayload);
-                        return { ok: true, data: parsedPayload };
+            if (!fetchedAny) {
+                try {
+                    const res = await fetch(`${FIRESTORE_REST_ROOM_URL}?${FIRESTORE_REST_KEY_PARAM}&t=${Date.now()}`, {
+                        method: "GET",
+                        cache: "no-store"
+                    });
+                    if (res.ok) {
+                        fetchedAny = true;
+                        const docJson = await res.json();
+                        const parsedPayload = parseFirestoreDocToPayload(docJson);
+                        if (parsedPayload) {
+                            setCloudBadge("live", "Realtime Sync");
+                            applyRemotePayloadSafely(parsedPayload);
+                            return { ok: true, data: parsedPayload };
+                        }
+                    } else if (res.status === 404) {
+                        fetchedAny = true;
+                    } else {
+                        lastErrCode = `HTTP ${res.status}`;
                     }
-                } else if (res.status === 404) {
-                    fetchedAny = true;
-                } else {
-                    lastErrCode = `HTTP ${res.status}`;
+                } catch (_) {
+                    lastErrCode = lastErrCode || "network-error";
                 }
-            } catch (_) {
-                lastErrCode = lastErrCode || "network-error";
             }
 
-            try {
-                const res = await fetch(`${RTDB_ROOM_URL}?t=${Date.now()}`, {
-                    method: "GET",
-                    cache: "no-store"
-                });
-                if (res.ok) {
-                    fetchedAny = true;
-                    const data = await res.json();
-                    if (data && typeof data === "object") {
-                        setCloudBadge("live", "Realtime Sync");
-                        applyRemotePayloadSafely(data);
-                        return { ok: true, data };
+            if (!fetchedAny) {
+                try {
+                    const res = await fetch(`${RTDB_ROOM_URL}?t=${Date.now()}`, {
+                        method: "GET",
+                        cache: "no-store"
+                    });
+                    if (res.ok) {
+                        fetchedAny = true;
+                        const data = await res.json();
+                        if (data && typeof data === "object") {
+                            setCloudBadge("live", "Realtime Sync");
+                            applyRemotePayloadSafely(data);
+                            return { ok: true, data };
+                        }
+                    } else if (!fetchedAny) {
+                        lastErrCode = lastErrCode || `RTDB ${res.status}`;
                     }
-                } else if (!fetchedAny) {
-                    lastErrCode = lastErrCode || `RTDB ${res.status}`;
-                }
-            } catch (_) {}
+                } catch (_) {}
+            }
 
             if (fetchedAny) {
                 setCloudBadge("live", "Realtime Sync");
@@ -343,9 +361,9 @@
         }
 
         async function pushStateToCloud(snapshot, force = false) {
-            if (isApplyingRemote || !snapshot) return false;
+            if (isApplyingRemote || !snapshot) return { ok: false };
             const sig = computePayloadSignature(snapshot);
-            if (!force && sig === lastCloudHash) return true;
+            if (!force && sig === lastCloudHash) return { ok: true };
 
             isSyncBusy = true;
             setCloudBadge("syncing", "Menyinkronkan...");
@@ -361,14 +379,15 @@
                     updatedBy: cloudUser?.uid || window.__gddDeviceId || "web-device"
                 };
 
-                const pushed = await pushToRemoteEndpoints(payload);
-                if (pushed) {
+                const pushRes = await pushToRemoteEndpoints(payload);
+                if (pushRes.ok) {
                     lastCloudHash = sig;
                     setCloudBadge("live", "Realtime Sync");
-                    return true;
+                    return { ok: true };
                 } else {
-                    setCloudBadge("local", "Lokal • Cek Rules Firebase");
-                    return false;
+                    const errLabel = pushRes.error || "Cek Rules Firebase";
+                    setCloudBadge("local", `Lokal • ${errLabel}`);
+                    return { ok: false, error: errLabel };
                 }
             } finally {
                 isSyncBusy = false;
@@ -391,8 +410,8 @@
                 if (!remoteData && typeof window.getCurrentStateSnapshot === "function") {
                     const localSnap = window.getCurrentStateSnapshot();
                     if (localSnap && (localSnap.items.length > 0 || localSnap.transactions.length > 0)) {
-                        const pushed = await pushStateToCloud(localSnap, true);
-                        return { ok: pushed, data: localSnap };
+                        const pushRes = await pushStateToCloud(localSnap, true);
+                        return { ok: pushRes.ok, data: localSnap, error: pushRes.error };
                     }
                 }
                 return { ok: true, data: remoteData };
@@ -1573,7 +1592,9 @@
                 if (res && res.error) errDetail = res.error;
             }
             if (window.gddCloudSync && typeof window.gddCloudSync.push === "function") {
-                pushOk = Boolean(await window.gddCloudSync.push(state, true));
+                const pushRes = await window.gddCloudSync.push(state, true);
+                pushOk = Boolean(pushRes && pushRes.ok);
+                if (!errDetail && pushRes && pushRes.error) errDetail = pushRes.error;
             }
             renderActiveTab();
             if (pullOk || pushOk) {
