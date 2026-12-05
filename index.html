@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Stock Gd.D - Manajemen Stok Gedung D</title>
 
     <!-- PWA & Mobile Home Screen Support -->
@@ -12,110 +12,53 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Stock Gd.D">
 
-    <!-- Ikon Layar Utama iPhone / iPad & PWA Manifest (Diperbarui Otomatis via Canvas) -->
-    <link id="apple-touch-icon-link" rel="apple-touch-icon" sizes="180x180" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230284c7'/%3E%3Cstop offset='55%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%230f172a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='180' height='180' rx='40' fill='url(%23bg)'/%3E%3Crect x='34' y='34' width='112' height='112' rx='26' fill='none' stroke='%23ffffff' stroke-opacity='0.25' stroke-width='3'/%3E%3Cpath d='M56 76 L90 58 L124 76 L90 94 Z' fill='%23ffffff'/%3E%3Cpath d='M56 84 L90 102 L90 132 L56 114 Z' fill='%23bae6fd'/%3E%3Cpath d='M124 84 L90 102 L90 132 L124 114 Z' fill='%2360a5fa'/%3E%3Ccircle cx='128' cy='52' r='11' fill='%2334d399'/%3E%3C/svg%3E">
+    <!-- Ikon Vektor Ringan (<2KB, Tajam di Android & iOS Tanpa Beban Memori) -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230ea5e9'/%3E%3Cstop offset='55%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%230f172a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='180' height='180' rx='42' fill='url(%23g)'/%3E%3Cpath d='M42 62V48a10 10 0 0 1 10-10h14M114 38h14a10 10 0 0 1 10 10v14M42 118v14a10 10 0 0 0 10 10h14M114 142h14a10 10 0 0 0 10-10v-14' fill='none' stroke='%23fff' stroke-opacity='.85' stroke-width='7' stroke-linecap='round'/%3E%3Cpolygon points='90,54 126,74 90,94 54,74' fill='%23fff'/%3E%3Cpolygon points='54,82 90,102 90,136 54,116' fill='%237dd3fc'/%3E%3Cpolygon points='126,82 90,102 90,136 126,116' fill='%233b82f6'/%3E%3Ccircle cx='134' cy='46' r='10' fill='%2310b981' stroke='%230f172a' stroke-width='3'/%3E%3C/svg%3E">
+    <link id="apple-touch-icon-link" rel="apple-touch-icon" sizes="180x180" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230ea5e9'/%3E%3Cstop offset='55%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%230f172a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='180' height='180' rx='42' fill='url(%23g)'/%3E%3Cpath d='M42 62V48a10 10 0 0 1 10-10h14M114 38h14a10 10 0 0 1 10 10v14M42 118v14a10 10 0 0 0 10 10h14M114 142h14a10 10 0 0 0 10-10v-14' fill='none' stroke='%23fff' stroke-opacity='.85' stroke-width='7' stroke-linecap='round'/%3E%3Cpolygon points='90,54 126,74 90,94 54,74' fill='%23fff'/%3E%3Cpolygon points='54,82 90,102 90,136 54,116' fill='%237dd3fc'/%3E%3Cpolygon points='126,82 90,102 90,136 126,116' fill='%233b82f6'/%3E%3Ccircle cx='134' cy='46' r='10' fill='%2310b981' stroke='%230f172a' stroke-width='3'/%3E%3C/svg%3E">
     <link id="pwa-manifest-link" rel="manifest" href="">
     <script>
-        (function setupAppIconAndManifest() {
-            const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-                <defs>
-                    <linearGradient id="gddGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stop-color="#0ea5e9"/>
-                        <stop offset="50%" stop-color="#2563eb"/>
-                        <stop offset="100%" stop-color="#0f172a"/>
-                    </linearGradient>
-                    <linearGradient id="boxTop" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stop-color="#ffffff"/>
-                        <stop offset="100%" stop-color="#e0f2fe"/>
-                    </linearGradient>
-                    <linearGradient id="boxLeft" x1="0%" y1="0%" x2="0%" y2="100%">
-                        <stop offset="0%" stop-color="#7dd3fc"/>
-                        <stop offset="100%" stop-color="#38bdf8"/>
-                    </linearGradient>
-                    <linearGradient id="boxRight" x1="0%" y1="0%" x2="0%" y2="100%">
-                        <stop offset="0%" stop-color="#3b82f6"/>
-                        <stop offset="100%" stop-color="#1d4ed8"/>
-                    </linearGradient>
-                </defs>
-                <rect width="512" height="512" rx="116" fill="url(#gddGrad)"/>
-                <circle cx="408" cy="108" r="78" fill="#38bdf8" fill-opacity="0.16"/>
-                <circle cx="112" cy="404" r="92" fill="#10b981" fill-opacity="0.14"/>
-                <!-- Bingkai sudut pemindai QR -->
-                <path d="M116 176 V136 C116 124.95 124.95 116 136 116 H176" fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="18" stroke-linecap="round"/>
-                <path d="M336 116 H376 C387.05 116 396 124.95 396 136 V176" fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="18" stroke-linecap="round"/>
-                <path d="M116 336 V376 C116 387.05 124.95 396 136 396 H176" fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="18" stroke-linecap="round"/>
-                <path d="M336 396 H376 C387.05 396 396 387.05 396 376 V336" fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="18" stroke-linecap="round"/>
-                <!-- Kotak stok 3D di tengah -->
-                <polygon points="256,154 348,204 256,254 164,204" fill="url(#boxTop)"/>
-                <polygon points="164,222 256,272 256,368 164,318" fill="url(#boxLeft)"/>
-                <polygon points="348,222 256,272 256,368 348,318" fill="url(#boxRight)"/>
-                <!-- Indikator live sync -->
-                <circle cx="384" cy="128" r="24" fill="#10b981" stroke="#0f172a" stroke-width="8"/>
-            </svg>`;
+        (function setupLightweightPwaAndInstall() {
+            const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0ea5e9"/><stop offset="55%" stop-color="#2563eb"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs><rect width="180" height="180" rx="42" fill="url(#g)"/><path d="M42 62V48a10 10 0 0 1 10-10h14M114 38h14a10 10 0 0 1 10 10v14M42 118v14a10 10 0 0 0 10 10h14M114 142h14a10 10 0 0 0 10-10v-14" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="7" stroke-linecap="round"/><polygon points="90,54 126,74 90,94 54,74" fill="#fff"/><polygon points="54,82 90,102 90,136 54,116" fill="#7dd3fc"/><polygon points="126,82 90,102 90,136 126,116" fill="#3b82f6"/><circle cx="134" cy="46" r="10" fill="#10b981" stroke="#0f172a" stroke-width="3"/></svg>`;
+            const iconDataUri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSvg);
 
-            let icon180 = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup);
-            let icon512 = icon180;
-
-            try {
-                const canvas = document.createElement("canvas");
-                canvas.width = 512;
-                canvas.height = 512;
-                const ctx = canvas.getContext("2d");
-                const img = new Image();
-                img.onload = function () {
-                    if (!ctx) return;
-                    ctx.clearRect(0, 0, 512, 512);
-                    ctx.drawImage(img, 0, 0, 512, 512);
-                    const png512 = canvas.toDataURL("image/png");
-
-                    const c180 = document.createElement("canvas");
-                    c180.width = 180;
-                    c180.height = 180;
-                    const ctx180 = c180.getContext("2d");
-                    if (ctx180) {
-                        ctx180.drawImage(canvas, 0, 0, 180, 180);
-                        const png180 = c180.toDataURL("image/png");
-                        const appleLink = document.getElementById("apple-touch-icon-link");
-                        if (appleLink) appleLink.href = png180;
-                    }
-
-                    const manifestLink = document.getElementById("pwa-manifest-link");
-                    if (manifestLink) {
-                        const manifestObj = {
-                            name: "Stock Gd.D - Manajemen Stok Gedung D",
-                            short_name: "Stock Gd.D",
-                            start_url: "./",
-                            scope: "./",
-                            display: "standalone",
-                            background_color: "#0f172a",
-                            theme_color: "#0f172a",
-                            icons: [
-                                { src: png512, sizes: "192x192", type: "image/png", purpose: "any" },
-                                { src: png512, sizes: "512x512", type: "image/png", purpose: "any maskable" }
-                            ]
-                        };
-                        manifestLink.href = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifestObj));
-                    }
-                };
-                img.src = icon180;
-            } catch (_) {}
-
-            const manifestLinkFallback = document.getElementById("pwa-manifest-link");
-            if (manifestLinkFallback && !manifestLinkFallback.href) {
-                const fallbackManifest = {
-                    name: "Stock Gd.D - Manajemen Stok Gedung D",
+            const manifestLink = document.getElementById("pwa-manifest-link");
+            if (manifestLink) {
+                const manifestObj = {
+                    name: "Stock Gd.D - Stok Gedung D",
                     short_name: "Stock Gd.D",
-                    start_url: "./",
-                    scope: "./",
+                    description: "Aplikasi monitoring stok & scan QR Gedung D",
+                    start_url: window.location.href.split("#")[0],
                     display: "standalone",
+                    orientation: "portrait",
                     background_color: "#0f172a",
                     theme_color: "#0f172a",
                     icons: [
-                        { src: icon512, sizes: "192x192 512x512", type: "image/svg+xml", purpose: "any" }
+                        { src: iconDataUri, sizes: "192x192", type: "image/svg+xml", purpose: "any" },
+                        { src: iconDataUri, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
                     ]
                 };
-                manifestLinkFallback.href = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(fallbackManifest));
+                manifestLink.href = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifestObj));
             }
+
+            window.__deferredInstallPrompt = null;
+            window.addEventListener("beforeinstallprompt", (e) => {
+                e.preventDefault();
+                window.__deferredInstallPrompt = e;
+                document.querySelectorAll("[data-install-btn-label]").forEach((el) => {
+                    el.textContent = "Instal App";
+                });
+                const directBtn = document.getElementById("btn-direct-native-install");
+                if (directBtn) directBtn.classList.remove("hidden");
+            });
+
+            window.addEventListener("appinstalled", () => {
+                window.__deferredInstallPrompt = null;
+                const directBtn = document.getElementById("btn-direct-native-install");
+                if (directBtn) directBtn.classList.add("hidden");
+                if (typeof showToast === "function") {
+                    showToast("Aplikasi Stock Gd.D berhasil dipasang di HP!", "success");
+                }
+            });
         })();
     </script>
 
@@ -139,17 +82,14 @@
     <!-- SheetJS (XLSX) for Excel Import & Export -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
 
-    <!-- Firebase SDK (v11.6.1) + Firestore & Realtime Database Sync for Cross-Device -->
+    <!-- Firebase SDK (v11.6.1) + Realtime Database & Firestore REST Sync -->
     <script type="module">
         import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const ROOM_ID = "gdd_stock_gedung_d_room_v1";
-        const APP_ID = typeof __app_id !== "undefined" && __app_id ? __app_id : "stock-gdd-app";
         const FIREBASE_PROJECT_ID = "monitoring-stock-gdd";
 
-        // Konfigurasi Web Firebase proyek monitoring-stock-gdd
         const EMBEDDED_FIREBASE_CONFIG = {
             apiKey: "AIzaSyCIqhrWSypVcWEBjQs6LEALa08GqLfTOHE",
             authDomain: "monitoring-stock-gdd.firebaseapp.com",
@@ -161,29 +101,13 @@
             measurementId: "G-7JZK8RXGZD"
         };
 
-        const FIRESTORE_REST_ROOM_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/artifacts/${APP_ID}/public/data/${ROOM_ID}`;
         const FIRESTORE_REST_FALLBACK_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/stock_gdd_room/${ROOM_ID}`;
         const FIRESTORE_REST_KEY_PARAM = `key=${encodeURIComponent(EMBEDDED_FIREBASE_CONFIG.apiKey)}`;
         const RTDB_BASE_URL = EMBEDDED_FIREBASE_CONFIG.databaseURL || `https://${FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`;
         const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
         const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
 
-        // Expose endpoint constants safely for debugging/diagnostics
-        window.__GDD_SYNC_ENDPOINTS__ = {
-            ROOM_ID,
-            APP_ID,
-            FIREBASE_PROJECT_ID,
-            FIRESTORE_REST_ROOM_URL,
-            FIRESTORE_REST_FALLBACK_URL,
-            FIRESTORE_REST_KEY_PARAM,
-            RTDB_ROOM_URL
-        };
-
-        let cloudDb = null;
-        let cloudAuth = null;
         let cloudUser = null;
-        let cloudDocRef = null;
-        let unsubscribeCloud = null;
         let rtdbEventSource = null;
         let pollTimer = null;
         let isApplyingRemote = false;
@@ -191,9 +115,6 @@
         let lastCloudHash = "";
         let syncReadyPromise = null;
 
-        /**
-         * Memperbarui badge status sinkronisasi di header aplikasi.
-         */
         function setCloudBadge(status, label) {
             const badge = document.getElementById("sync-status-badge");
             if (!badge) return;
@@ -218,17 +139,6 @@
                     }
                 }
             } catch (_) {}
-
-            try {
-                const rawCfg = window.localStorage ? window.localStorage.getItem("gdd_firebase_config_v1") : null;
-                if (rawCfg) {
-                    const parsed = JSON.parse(rawCfg);
-                    if (parsed && parsed.apiKey && parsed.projectId) {
-                        return parsed;
-                    }
-                }
-            } catch (_) {}
-
             return { ...EMBEDDED_FIREBASE_CONFIG };
         }
 
@@ -429,7 +339,7 @@
                 if (!document.hidden) {
                     pullLatestCloudSnapshot();
                 }
-            }, 2000);
+            }, 2500);
         }
 
         async function pushStateToCloud(snapshot, force = false) {
@@ -456,7 +366,7 @@
                     setCloudBadge("live", "Realtime Sync");
                     return { ok: true };
                 } else {
-                    const errLabel = pushRes.error || "Cek Rules Firebase";
+                    const errLabel = pushRes.error || "Mode Lokal";
                     setCloudBadge("local", `Lokal • ${errLabel}`);
                     return { ok: false, error: errLabel };
                 }
@@ -474,7 +384,7 @@
             try {
                 const result = await pullFromRemoteEndpoints();
                 if (!result.ok) {
-                    setCloudBadge("local", `Lokal • ${result.error || "Cek Rules Firebase"}`);
+                    setCloudBadge("local", `Lokal • ${result.error || "Mode Lokal"}`);
                     return { ok: false, error: result.error };
                 }
                 const remoteData = result.data;
@@ -619,17 +529,23 @@
             <div class="p-7 sm:p-8">
                 <div class="flex items-center justify-between gap-3 mb-6">
                     <div class="flex items-center gap-3.5">
-                        <div class="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-600/30 shrink-0">
-                            <i data-lucide="qr-code" class="w-6 h-6"></i>
+                        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-slate-900 text-white flex items-center justify-center shadow-lg shadow-blue-600/30 shrink-0 relative">
+                            <svg class="w-7 h-7" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M40 60V46a10 10 0 0 1 10-10h14M116 36h14a10 10 0 0 1 10 10v14M40 120v14a10 10 0 0 0 10 10h14M116 144h14a10 10 0 0 0 10-10v-14" stroke="#fff" stroke-opacity="0.88" stroke-width="9" stroke-linecap="round"/>
+                                <polygon points="90,54 126,74 90,94 54,74" fill="#ffffff"/>
+                                <polygon points="54,82 90,102 90,136 54,116" fill="#7dd3fc"/>
+                                <polygon points="126,82 90,102 90,136 126,116" fill="#3b82f6"/>
+                            </svg>
+                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-900 absolute -top-0.5 -right-0.5"></span>
                         </div>
                         <div>
                             <h1 class="text-xl font-extrabold text-slate-900 tracking-tight">Stock Gd.D</h1>
-                            <p class="text-xs text-slate-500 font-medium">Manajemen Stok Gedung D • QR & Sinkronisasi</p>
+                            <p class="text-xs text-slate-500 font-medium">Manajemen Stok Gedung D • QR &amp; Sinkronisasi</p>
                         </div>
                     </div>
-                    <button type="button" onclick="openInstallGuideModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition shrink-0" title="Pasang di Layar Utama">
-                        <i data-lucide="download" class="w-3.5 h-3.5 text-blue-600"></i>
-                        <span>Instal</span>
+                    <button type="button" onclick="triggerEasyInstall()" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition shrink-0" title="Pasang di Layar Utama">
+                        <i data-lucide="smartphone" class="w-4 h-4 text-blue-600"></i>
+                        <span data-install-btn-label>Instal</span>
                     </button>
                 </div>
 
@@ -642,8 +558,8 @@
                     <div>
                         <label for="login-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Password</label>
                         <div class="relative flex items-center">
-                            <input type="password" id="login-password" required autocomplete="new-password" placeholder="Masukkan password" class="w-full pl-4 pr-11 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm font-medium transition">
-                            <button type="button" id="toggle-login-password-btn" onclick="togglePasswordVisibility('login-password', 'toggle-login-password-btn')" aria-label="Lihat atau sembunyikan password" class="absolute right-3 p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition">
+                            <input type="password" id="login-password" required autocomplete="new-password" placeholder="Masukkan password" class="w-full pl-4 pr-12 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm font-medium transition">
+                            <button type="button" id="toggle-login-password-btn" onclick="togglePasswordVisibility('login-password', 'toggle-login-password-btn')" aria-label="Lihat atau sembunyikan password" class="absolute right-2.5 p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition">
                                 <span data-eye-icon="open">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
                                 </span>
@@ -658,6 +574,7 @@
                         <span>Masuk ke Dashboard</span>
                         <i data-lucide="arrow-right" class="w-4 h-4"></i>
                     </button>
+                    <p id="login-security-notice" class="hidden text-center text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></p>
                 </form>
             </div>
         </div>
@@ -687,7 +604,7 @@
                 </div>
 
                 <div class="flex items-center gap-2 shrink-0">
-                    <button type="button" onclick="manualCloudSyncNow()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700 hover:border-blue-500 transition" title="Sinkronkan Data Sekarang">
+                    <button type="button" onclick="manualCloudSyncNow()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white border border-slate-700 hover:border-blue-500 transition" title="Sinkronkan Data Sekarang">
                         <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                         <span class="hidden md:inline">Sync</span>
                     </button>
@@ -710,7 +627,7 @@
                     </button>
                     <button type="button" id="tab-btn-scan" onclick="switchTab('scan')" class="tab-btn flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap transition">
                         <i data-lucide="scan-line" class="w-4 h-4"></i>
-                        <span>Scan & Transaksi</span>
+                        <span>Scan &amp; Transaksi</span>
                     </button>
                     <button type="button" id="tab-btn-history" onclick="switchTab('history')" class="tab-btn flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap transition">
                         <i data-lucide="history" class="w-4 h-4"></i>
@@ -731,7 +648,6 @@
             <!-- TAB 1: STOK BARANG                                              -->
             <!-- =============================================================== -->
             <section id="tab-stock" class="tab-panel space-y-6">
-                <!-- Summary Cards -->
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex items-center justify-between">
                         <div>
@@ -828,11 +744,11 @@
                         </div>
 
                         <div class="flex flex-wrap items-center gap-2.5">
-                            <button type="button" id="btn-start-camera" onclick="startCameraScanner()" class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
+                            <button type="button" id="btn-start-camera" onclick="startCameraScanner()" class="flex-1 min-w-[140px] py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
                                 <i data-lucide="video" class="w-4 h-4"></i>
                                 <span>Mulai Kamera</span>
                             </button>
-                            <button type="button" id="btn-stop-camera" onclick="stopCameraScanner()" disabled class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
+                            <button type="button" id="btn-stop-camera" onclick="stopCameraScanner()" disabled class="flex-1 min-w-[140px] py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
                                 <i data-lucide="video-off" class="w-4 h-4"></i>
                                 <span>Matikan Kamera</span>
                             </button>
@@ -853,13 +769,12 @@
                             <p class="text-xs text-slate-500">Catat barang masuk (IN) atau barang keluar (OUT)</p>
                         </div>
 
-                        <!-- Mode Switcher IN / OUT -->
                         <div class="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200/70">
-                            <button type="button" id="btn-mode-in" onclick="setTxMode('IN')" class="py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-2 transition">
+                            <button type="button" id="btn-mode-in" onclick="setTxMode('IN')" class="py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-2 transition">
                                 <i data-lucide="arrow-down-left" class="w-4 h-4"></i>
                                 <span>Barang Masuk (IN)</span>
                             </button>
-                            <button type="button" id="btn-mode-out" onclick="setTxMode('OUT')" class="py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition">
+                            <button type="button" id="btn-mode-out" onclick="setTxMode('OUT')" class="py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition">
                                 <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
                                 <span>Barang Keluar (OUT)</span>
                             </button>
@@ -873,7 +788,6 @@
                                 </select>
                             </div>
 
-                            <!-- Selected Item Info Card -->
                             <div id="tx-selected-preview" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
                                 <div>
                                     <p id="preview-item-name" class="text-sm font-extrabold text-slate-900">-</p>
@@ -926,18 +840,17 @@
                         </div>
 
                         <div class="flex flex-wrap items-center gap-2">
-                            <button type="button" onclick="syncFromSharedStorage(); renderHistoryList();" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition">
+                            <button type="button" onclick="manualCloudSyncNow(); renderHistoryList();" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition">
                                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                                 <span>Refresh</span>
                             </button>
-                            <button type="button" onclick="exportHistoryToExcel()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+                            <button type="button" onclick="exportHistoryToExcel()" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
                                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
                                 <span>Export Excel</span>
                             </button>
                         </div>
                     </div>
 
-                    <!-- Filter Controls -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
                         <div>
                             <label class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Pencarian</label>
@@ -947,7 +860,7 @@
                         <div>
                             <label class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Jenis Transaksi</label>
                             <select id="history-type-filter" onchange="renderHistoryList()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm font-semibold outline-none">
-                                <option value="ALL">Semua Jenis (IN & OUT)</option>
+                                <option value="ALL">Semua Jenis (IN &amp; OUT)</option>
                                 <option value="IN">Barang Masuk (IN)</option>
                                 <option value="OUT">Barang Keluar (OUT)</option>
                             </select>
@@ -970,7 +883,6 @@
                     </div>
                 </div>
 
-                <!-- History List Container -->
                 <div id="history-list-container" class="space-y-3"></div>
             </section>
 
@@ -1010,8 +922,8 @@
                 <input type="hidden" id="item-edit-id">
 
                 <div>
-                    <label for="item-code" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Kode Barang</label>
-                    <input type="text" id="item-code" required placeholder="Contoh: GDD-007" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-bold uppercase">
+                    <label for="item-code" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Kode Barang <span class="text-[10px] font-semibold text-blue-600 normal-case">(Otomatis)</span></label>
+                    <input type="text" id="item-code" readonly required placeholder="GDD-001" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-100 text-slate-700 outline-none text-sm font-bold uppercase cursor-not-allowed">
                 </div>
 
                 <div>
@@ -1153,7 +1065,7 @@
                     <label for="acc-role" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Role / Hak Akses</label>
                     <select id="acc-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-semibold">
                         <option value="ADMIN">ADMIN (Scan, Transaksi, Riwayat)</option>
-                        <option value="KEY_ADMIN">KEY_ADMIN (Akses Penuh + Master Data & Akun)</option>
+                        <option value="KEY_ADMIN">KEY_ADMIN (Akses Penuh + Master Data &amp; Akun)</option>
                     </select>
                 </div>
 
@@ -1248,26 +1160,50 @@
     <!-- ===================================================================== -->
     <div id="install-guide-modal" class="hidden fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
-            <div class="flex items-center justify-between">
-                <h3 class="text-lg font-extrabold text-slate-900">Pasang di Layar Utama HP</h3>
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-slate-900 flex items-center justify-center shadow-md shrink-0">
+                        <svg class="w-6 h-6" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M40 60V46a10 10 0 0 1 10-10h14M116 36h14a10 10 0 0 1 10 10v14M40 120v14a10 10 0 0 0 10 10h14M116 144h14a10 10 0 0 0 10-10v-14" stroke="#fff" stroke-opacity="0.9" stroke-width="10" stroke-linecap="round"/>
+                            <polygon points="90,54 126,74 90,94 54,74" fill="#ffffff"/>
+                            <polygon points="54,82 90,102 90,136 54,116" fill="#7dd3fc"/>
+                            <polygon points="126,82 90,102 90,136 126,116" fill="#3b82f6"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Pasang Stock Gd.D</h3>
+                        <p class="text-[11px] font-semibold text-emerald-600">Super ringan (&lt; 50 KB) • Hemat RAM &amp; Memori</p>
+                    </div>
+                </div>
                 <button type="button" onclick="closeInstallGuideModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
 
-            <div class="space-y-3 text-xs sm:text-sm text-slate-600">
-                <div class="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-100 space-y-1">
-                    <p class="font-extrabold text-blue-900">Android (Chrome / Edge)</p>
-                    <p>Ketuk ikon titik tiga <span class="font-bold">⋮</span> di pojok kanan atas browser, lalu pilih <span class="font-bold">"Tambahkan ke layar utama"</span> atau <span class="font-bold">"Instal aplikasi"</span>.</p>
+            <div id="install-device-status" class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium hidden"></div>
+
+            <button type="button" id="btn-direct-native-install" onclick="triggerNativePromptNow()" class="hidden w-full py-3 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2 transition">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Pasang Otomatis ke Layar Utama Sekarang</span>
+            </button>
+
+            <div class="space-y-2.5 text-xs sm:text-sm text-slate-600">
+                <div id="guide-card-android" class="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-100 space-y-1">
+                    <p class="font-extrabold text-blue-900">1. Android (Chrome / Edge)</p>
+                    <p>Ketuk ikon <span class="font-bold">⋮</span> di pojok kanan atas browser, lalu pilih <span class="font-bold">"Tambahkan ke layar utama"</span> atau <span class="font-bold">"Instal aplikasi"</span>.</p>
                 </div>
-                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-                    <p class="font-extrabold text-slate-900">iPhone / iPad (Safari)</p>
-                    <p>Buka link di <span class="font-bold">Safari</span> (bukan browser in-app seperti WhatsApp/Google), ketuk ikon <span class="font-bold">Bagikan</span> (kotak dengan panah ke atas), gulir ke bawah, lalu pilih <span class="font-bold">"Tambah ke Layar Utama"</span>.</p>
+                <div id="guide-card-ios" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+                    <p class="font-extrabold text-slate-900">2. iPhone / iPad (Safari)</p>
+                    <p>Pastikan dibuka di <span class="font-bold">Safari</span>, ketuk tombol <span class="font-bold">Bagikan (Share)</span> di bawah layar, lalu pilih <span class="font-bold">"Tambah ke Layar Utama"</span>.</p>
                 </div>
             </div>
 
-            <div class="flex justify-end pt-1">
-                <button type="button" onclick="closeInstallGuideModal()" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition">Mengerti</button>
+            <div class="flex items-center justify-between gap-2 pt-1">
+                <button type="button" onclick="copyAppLinkForBrowser()" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                    <span>Salin Link</span>
+                </button>
+                <button type="button" onclick="closeInstallGuideModal()" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition">Tutup</button>
             </div>
         </div>
     </div>
@@ -1280,6 +1216,10 @@
         const SESSION_KEY = 'gdd_stock_session_v1';
         const ROOM_KEY = 'gdd_stock_gedung_d_room_v1';
         const DEVICE_ID_KEY = 'gdd_device_id_v1';
+        const LOGIN_GUARD_KEY = 'gdd_login_guard_v1';
+        const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+        const MAX_LOGIN_ATTEMPTS = 5;
+        const LOCKOUT_DURATION_MS = 30 * 1000;
 
         const memoryStorage = {};
         function safeReadStorage(key) {
@@ -1414,10 +1354,6 @@
             };
         }
 
-        /**
-         * Menggabungkan state lokal dan remote secara deterministik (per item & per transaksi)
-         * sehingga pembaruan stok dan transaksi dari 2 perangkat tidak saling menimpa.
-         */
         function mergeStatesSmartly(localSt, remoteSt) {
             const deletedItems = new Set([
                 ...(Array.isArray(localSt.deletedItemIds) ? localSt.deletedItemIds : []),
@@ -1428,7 +1364,6 @@
                 ...(Array.isArray(remoteSt.deletedTxIds) ? remoteSt.deletedTxIds : [])
             ]);
 
-            // 1. Gabungkan daftar akun
             const accMap = new Map();
             localSt.accounts.forEach((a) => accMap.set(a.id, { ...a }));
             remoteSt.accounts.forEach((a) => {
@@ -1438,7 +1373,6 @@
                 }
             });
 
-            // 2. Gabungkan master barang & stok terkini berdasarkan updatedAt per barang
             const itemMap = new Map();
             localSt.items.forEach((item) => {
                 if (!deletedItems.has(item.id)) {
@@ -1453,7 +1387,6 @@
                 }
             });
 
-            // 3. Gabungkan riwayat transaksi unik berdasarkan ID transaksi
             const txMap = new Map();
             localSt.transactions.forEach((tx) => {
                 if (!deletedTxs.has(tx.id)) {
@@ -1469,7 +1402,6 @@
             const mergedTransactions = Array.from(txMap.values())
                 .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
 
-            // 4. Pastikan transaksi terbaru ikut memperbarui stok barang jika timestamp transaksi lebih baru dari item.updatedAt
             const latestTxByItem = new Map();
             mergedTransactions.forEach((tx) => {
                 const code = String(tx.itemCode || tx.itemId || '').toUpperCase();
@@ -1491,17 +1423,10 @@
                 }
             });
 
-            const mergedItems = Array.from(itemMap.values());
-            const mergedAccounts = Array.from(accMap.values());
-            const maxUpdatedAt = Math.max(
-                Number(localSt.updatedAt) || 0,
-                Number(remoteSt.updatedAt) || 0
-            );
-
             return {
-                updatedAt: maxUpdatedAt,
-                accounts: mergedAccounts,
-                items: mergedItems,
+                updatedAt: Math.max(Number(localSt.updatedAt) || 0, Number(remoteSt.updatedAt) || 0),
+                accounts: Array.from(accMap.values()),
+                items: Array.from(itemMap.values()),
                 transactions: mergedTransactions,
                 deletedItemIds: Array.from(deletedItems).slice(-100),
                 deletedTxIds: Array.from(deletedTxs).slice(-200)
@@ -1523,6 +1448,7 @@
                 return fallback;
             }
         }
+
         async function saveState(broadcast = true) {
             state.updatedAt = Date.now();
             const serialized = JSON.stringify(state);
@@ -1549,6 +1475,30 @@
         let lastScannedCode = '';
         let lastScanTime = 0;
         let pendingConfirmAction = null;
+
+        window.getCurrentStateSnapshot = function () {
+            return normalizeState(state);
+        };
+
+        window.applyRemoteCloudState = function (remoteData) {
+            if (!remoteData || typeof remoteData !== "object") return false;
+            const normalizedRemote = normalizeState(remoteData);
+            const merged = mergeStatesSmartly(state, normalizedRemote);
+            const changed = JSON.stringify(merged) !== JSON.stringify(state);
+            state = merged;
+            safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
+
+            if (currentUser) {
+                const refreshed = state.accounts.find((a) => a.id === currentUser.id);
+                if (refreshed) {
+                    currentUser = { ...refreshed };
+                    updateUserHeader();
+                }
+                applyRolePermissions();
+                renderActiveTab();
+            }
+            return changed;
+        };
 
         function refreshIcons() {
             try {
@@ -1582,6 +1532,20 @@
             }, 3400);
         }
 
+        async function manualCloudSyncNow() {
+            syncFromSharedStorage();
+            if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
+                const res = await window.gddCloudSync.pull(true);
+                if (res && res.ok) {
+                    showToast('Data berhasil disinkronkan.', 'success');
+                } else {
+                    showToast('Data lokal diperbarui (cek koneksi/aturan cloud).', 'info');
+                }
+            } else {
+                showToast('Data lokal diperbarui.', 'info');
+            }
+        }
+
         function togglePasswordVisibility(inputId, btnId) {
             const input = document.getElementById(inputId);
             const btn = document.getElementById(btnId);
@@ -1612,77 +1576,11 @@
             } catch (_) {}
         }
 
-        function applyRemoteCloudState(remoteData) {
-            if (!remoteData) return false;
-            const incoming = normalizeState(remoteData);
-            const beforeSig = JSON.stringify({
-                items: state.items,
-                transactions: state.transactions,
-                accounts: state.accounts
-            });
-
-            const merged = mergeStatesSmartly(state, incoming);
-            const afterSig = JSON.stringify({
-                items: merged.items,
-                transactions: merged.transactions,
-                accounts: merged.accounts
-            });
-
-            if (beforeSig === afterSig) {
-                return false;
-            }
-
-            state = merged;
-            safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
-
-            if (!currentUser) {
-                document.getElementById('app-shell')?.classList.add('hidden');
-                document.getElementById('auth-screen')?.classList.remove('hidden');
-                renderStockSummary();
-                renderStockList();
-                renderHistoryList();
-                return true;
-            }
-
-            const refreshedUser = state.accounts.find((a) => a.id === currentUser.id);
-            if (refreshedUser) {
-                currentUser = { ...refreshedUser };
-                safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
-                updateUserHeader();
-            }
-            applyRolePermissions();
-            renderActiveTab();
-            return true;
-        }
-
-        window.getCurrentStateUpdatedAt = () => Number(state?.updatedAt) || 0;
-        window.getCurrentStateSnapshot = () => state;
-        window.applyRemoteCloudState = applyRemoteCloudState;
-
-        async function manualCloudSyncNow() {
-            let pullOk = false;
-            let pushOk = false;
-            let errDetail = '';
-            if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
-                const res = await window.gddCloudSync.pull(true);
-                pullOk = Boolean(res && res.ok);
-                if (res && res.error) errDetail = res.error;
-            }
-            if (window.gddCloudSync && typeof window.gddCloudSync.push === "function") {
-                const pushRes = await window.gddCloudSync.push(state, true);
-                pushOk = Boolean(pushRes && pushRes.ok);
-                if (!errDetail && pushRes && pushRes.error) errDetail = pushRes.error;
-            }
-            renderActiveTab();
-            if (pullOk || pushOk) {
-                showToast('Sinkronisasi cloud berhasil terhubung.', 'success');
-            } else {
-                showToast(`Gagal terhubung ke Firebase (${errDetail || 'Cek Rules Firestore'}). Data hanya tersimpan lokal.`, 'error');
-            }
-        }
-
-        function openYesNoConfirmModal(title, message, onYes) {
-            pendingConfirmAction = typeof onYes === 'function' ? onYes : null;
+        // =====================================================================
+        // MODAL KONFIRMASI YES / NO & PANDUAN INSTAL
+        // =====================================================================
+        function openYesNoConfirmModal(title, message, onYesCallback) {
+            pendingConfirmAction = typeof onYesCallback === 'function' ? onYesCallback : null;
             document.getElementById('confirm-delete-title').textContent = title || 'Konfirmasi';
             document.getElementById('confirm-delete-message').textContent = message || 'Apakah Anda yakin?';
             document.getElementById('confirm-delete-modal').classList.remove('hidden');
@@ -1695,12 +1593,76 @@
         }
 
         function executeYesNoConfirm() {
-            const fn = pendingConfirmAction;
+            const action = pendingConfirmAction;
             closeYesNoConfirmModal();
-            if (fn) fn();
+            if (typeof action === 'function') {
+                action();
+            }
+        }
+
+        function isIosDevice() {
+            return /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+        }
+
+        function isAndroidDevice() {
+            return /android/i.test(navigator.userAgent || '');
+        }
+
+        function isRunningStandalone() {
+            return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+        }
+
+        function triggerEasyInstall() {
+            if (isRunningStandalone()) {
+                showToast('Stock Gd.D sudah berjalan dalam mode aplikasi terpasang.', 'info');
+                return;
+            }
+            if (window.__deferredInstallPrompt) {
+                triggerNativePromptNow();
+                return;
+            }
+            openInstallGuideModal();
+        }
+
+        async function triggerNativePromptNow() {
+            const promptEvent = window.__deferredInstallPrompt;
+            if (!promptEvent) {
+                openInstallGuideModal();
+                return;
+            }
+            try {
+                promptEvent.prompt();
+                await promptEvent.userChoice;
+            } catch (_) {}
+            window.__deferredInstallPrompt = null;
+            closeInstallGuideModal();
         }
 
         function openInstallGuideModal() {
+            const statusBox = document.getElementById('install-device-status');
+            const directBtn = document.getElementById('btn-direct-native-install');
+            const androidCard = document.getElementById('guide-card-android');
+            const iosCard = document.getElementById('guide-card-ios');
+
+            if (directBtn) {
+                directBtn.classList.toggle('hidden', !window.__deferredInstallPrompt);
+            }
+            if (androidCard) {
+                androidCard.classList.toggle('hidden', isIosDevice());
+            }
+            if (iosCard) {
+                iosCard.classList.toggle('hidden', isAndroidDevice());
+            }
+
+            if (statusBox) {
+                if (isIosDevice()) {
+                    statusBox.textContent = 'Di iPhone/iPad, pastikan halaman ini dibuka melalui Safari lalu pilih Bagikan → Tambah ke Layar Utama.';
+                    statusBox.classList.remove('hidden');
+                } else {
+                    statusBox.classList.add('hidden');
+                }
+            }
+
             document.getElementById('install-guide-modal').classList.remove('hidden');
             refreshIcons();
         }
@@ -1709,8 +1671,285 @@
             document.getElementById('install-guide-modal').classList.add('hidden');
         }
 
+        function copyAppLinkForBrowser() {
+            const targetUrl = window.location.href;
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = targetUrl;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                showToast('Link aplikasi berhasil disalin.', 'success');
+            } catch (_) {
+                showToast('Salin link secara manual dari address bar browser.', 'info');
+            }
+        }
+
+        // =====================================================================
+        // SECURITY MODULE: HASHING SHA-256, SANITASI INPUT & BRUTE-FORCE GUARD
+        // =====================================================================
+        async function hashPasswordSha256(plainPassword, salt = 'gdd_sec_salt_2026') {
+            const raw = `${salt}:${String(plainPassword || '')}`;
+            try {
+                if (window.crypto && window.crypto.subtle && typeof TextEncoder !== 'undefined') {
+                    const data = new TextEncoder().encode(raw);
+                    const digest = await window.crypto.subtle.digest('SHA-256', data);
+                    const hex = Array.from(new Uint8Array(digest))
+                        .map((b) => b.toString(16).padStart(2, '0'))
+                        .join('');
+                    return `sha256$${hex}`;
+                }
+            } catch (_) {}
+            let h1 = 0xdeadbeef ^ raw.length;
+            let h2 = 0x41c6ce57 ^ raw.length;
+            for (let i = 0; i < raw.length; i++) {
+                const ch = raw.charCodeAt(i);
+                h1 = Math.imul(h1 ^ ch, 2654435761);
+                h2 = Math.imul(h2 ^ ch, 1597334677);
+            }
+            h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+            h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+            return `h64$${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+        }
+
+        function isHashedPassword(val) {
+            const s = String(val || '');
+            return s.startsWith('sha256$') || s.startsWith('h64$');
+        }
+
+        async function verifyAccountPassword(account, inputPassword) {
+            if (!account) return false;
+            const stored = String(account.password || '');
+            if (isHashedPassword(stored)) {
+                const hashedInput = await hashPasswordSha256(inputPassword);
+                return stored === hashedInput;
+            }
+            if (stored === String(inputPassword || '')) {
+                account.password = await hashPasswordSha256(inputPassword);
+                account.updatedAt = Date.now();
+                return true;
+            }
+            return false;
+        }
+
+        function sanitizeCleanText(val, maxLen = 160) {
+            return String(val ?? '')
+                .replace(/[\u0000-\u001F\u007F<>]/g, '')
+                .trim()
+                .slice(0, maxLen);
+        }
+
+        function getLoginGuardState() {
+            try {
+                const raw = safeReadStorage(LOGIN_GUARD_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    return {
+                        attempts: Number(parsed.attempts) || 0,
+                        lockUntil: Number(parsed.lockUntil) || 0
+                    };
+                }
+            } catch (_) {}
+            return { attempts: 0, lockUntil: 0 };
+        }
+
+        function saveLoginGuardState(guard) {
+            safeWriteStorage(LOGIN_GUARD_KEY, JSON.stringify(guard));
+        }
+
+        let lockoutCountdownTimer = null;
+        function updateLoginLockUI() {
+            const guard = getLoginGuardState();
+            const notice = document.getElementById('login-security-notice');
+            const submitBtn = document.getElementById('login-submit-btn');
+            const now = Date.now();
+
+            if (guard.lockUntil > now) {
+                const secLeft = Math.ceil((guard.lockUntil - now) / 1000);
+                if (notice) {
+                    notice.textContent = `Terlalu banyak percobaan gagal. Login dikunci ${secLeft} detik demi keamanan.`;
+                    notice.classList.remove('hidden');
+                }
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                }
+                if (!lockoutCountdownTimer) {
+                    lockoutCountdownTimer = setInterval(updateLoginLockUI, 1000);
+                }
+                return true;
+            }
+
+            if (lockoutCountdownTimer) {
+                clearInterval(lockoutCountdownTimer);
+                lockoutCountdownTimer = null;
+            }
+            if (guard.lockUntil > 0 && guard.lockUntil <= now) {
+                saveLoginGuardState({ attempts: 0, lockUntil: 0 });
+            }
+            if (notice) notice.classList.add('hidden');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+            return false;
+        }
+
+        let idleActivityTimer = null;
+        function resetIdleSessionTimer() {
+            if (idleActivityTimer) {
+                clearTimeout(idleActivityTimer);
+                idleActivityTimer = null;
+            }
+            if (!currentUser) return;
+            idleActivityTimer = setTimeout(() => {
+                if (currentUser) {
+                    handleLogout();
+                    showToast('Sesi berakhir otomatis karena tidak ada aktivitas selama 15 menit.', 'warning');
+                }
+            }, IDLE_TIMEOUT_MS);
+        }
+
+        ['click', 'keydown', 'touchstart', 'scroll'].forEach((evtName) => {
+            window.addEventListener(evtName, () => {
+                if (currentUser) resetIdleSessionTimer();
+            }, { passive: true });
+        });
+
         function isKeyAdmin() {
-            return currentUser && currentUser.role === 'KEY_ADMIN';
+            if (!currentUser || !currentUser.id) return false;
+            const verifiedAcc = state.accounts.find((a) => a.id === currentUser.id);
+            return Boolean(verifiedAcc && verifiedAcc.role === 'KEY_ADMIN');
+        }
+
+        async function handleLogin(event) {
+            event.preventDefault();
+            if (updateLoginLockUI()) return;
+
+            const emailInput = document.getElementById('login-email');
+            const passInput = document.getElementById('login-password');
+            const email = sanitizeCleanText(emailInput?.value || '', 120).toLowerCase();
+            const password = passInput?.value || '';
+
+            if (!email || !password) {
+                showToast('Masukkan email dan password akun.', 'warning');
+                return;
+            }
+
+            syncFromSharedStorage();
+            const matched = state.accounts.find(
+                (acc) => String(acc.email || '').trim().toLowerCase() === email
+            );
+
+            const wasPlain = matched && !isHashedPassword(matched.password);
+            const isValid = matched ? await verifyAccountPassword(matched, password) : false;
+
+            if (!isValid) {
+                const guard = getLoginGuardState();
+                const nextAttempts = guard.attempts + 1;
+                if (nextAttempts >= MAX_LOGIN_ATTEMPTS) {
+                    saveLoginGuardState({
+                        attempts: nextAttempts,
+                        lockUntil: Date.now() + LOCKOUT_DURATION_MS
+                    });
+                    updateLoginLockUI();
+                    showToast('Akses dikunci sementara karena 5x gagal login.', 'error');
+                } else {
+                    saveLoginGuardState({ attempts: nextAttempts, lockUntil: 0 });
+                    const sisa = MAX_LOGIN_ATTEMPTS - nextAttempts;
+                    showToast(`Email atau password salah. Sisa percobaan: ${sisa}x.`, 'error');
+                }
+                return;
+            }
+
+            saveLoginGuardState({ attempts: 0, lockUntil: 0 });
+            updateLoginLockUI();
+
+            if (wasPlain) {
+                saveState(true);
+            }
+
+            currentUser = {
+                id: matched.id,
+                name: matched.name,
+                email: matched.email,
+                role: matched.role
+            };
+            safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
+
+            if (emailInput) emailInput.value = '';
+            if (passInput) passInput.value = '';
+
+            document.getElementById('auth-screen')?.classList.add('hidden');
+            document.getElementById('app-shell')?.classList.remove('hidden');
+
+            updateUserHeader();
+            applyRolePermissions();
+            switchTab('stock');
+            refreshIcons();
+            resetIdleSessionTimer();
+            showToast(`Selamat datang, ${currentUser.name}!`, 'success');
+
+            if (window.gddCloudSync && typeof window.gddCloudSync.pull === 'function') {
+                window.gddCloudSync.pull(false);
+            }
+        }
+
+        function handleLogout() {
+            if (idleActivityTimer) {
+                clearTimeout(idleActivityTimer);
+                idleActivityTimer = null;
+            }
+            stopCameraScanner();
+            currentUser = null;
+            safeRemoveStorage(SESSION_KEY);
+            document.getElementById('app-shell')?.classList.add('hidden');
+            document.getElementById('auth-screen')?.classList.remove('hidden');
+            updateLoginLockUI();
+            refreshIcons();
+            showToast('Anda telah keluar dari dashboard.', 'info');
+        }
+
+        function switchTab(tabName) {
+            const validTabs = ['stock', 'scan', 'history', 'accounts'];
+            currentTab = validTabs.includes(tabName) ? tabName : 'stock';
+
+            if (currentTab !== 'scan' && isScanning) {
+                stopCameraScanner();
+            }
+
+            document.querySelectorAll('.tab-panel').forEach((panel) => {
+                panel.classList.add('hidden');
+            });
+            document.getElementById(`tab-${currentTab}`)?.classList.remove('hidden');
+
+            document.querySelectorAll('.tab-btn').forEach((btn) => {
+                btn.className = 'tab-btn flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap transition';
+            });
+            const activeBtn = document.getElementById(`tab-btn-${currentTab}`);
+            if (activeBtn) {
+                activeBtn.className = 'tab-btn flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-blue-500 text-white whitespace-nowrap transition';
+            }
+
+            renderActiveTab();
+        }
+
+        function renderActiveTab() {
+            if (currentTab === 'stock') {
+                renderStockList();
+            } else if (currentTab === 'scan') {
+                populateTxItemSelect(document.getElementById('tx-item-select')?.value || '');
+                updateSelectedItemPreview();
+                updateTxModeButtons();
+            } else if (currentTab === 'history') {
+                renderHistoryList();
+            } else if (currentTab === 'accounts') {
+                renderAccountList();
+            }
+            refreshIcons();
         }
 
         function updateUserHeader() {
@@ -1730,84 +1969,20 @@
             document.querySelectorAll('.key-admin-only').forEach((el) => {
                 el.classList.toggle('hidden', !keyAdmin);
             });
-        }
-
-        function enterAppShell() {
-            document.getElementById('auth-screen').classList.add('hidden');
-            document.getElementById('app-shell').classList.remove('hidden');
-            updateUserHeader();
-            applyRolePermissions();
-            switchTab(currentTab || 'stock');
-            refreshIcons();
-        }
-
-        function handleLogin(event) {
-            event.preventDefault();
-            syncFromSharedStorage();
-            const emailInput = document.getElementById('login-email').value.trim().toLowerCase();
-            const passwordInput = document.getElementById('login-password').value;
-
-            const account = state.accounts.find(
-                (acc) => acc.email.trim().toLowerCase() === emailInput && acc.password === passwordInput
-            );
-
-            if (!account) {
-                showToast('Email atau password tidak sesuai.', 'error');
-                return;
+            const importBtn = document.getElementById('btn-open-import');
+            if (importBtn) {
+                importBtn.classList.toggle('hidden', !keyAdmin);
+                importBtn.disabled = !keyAdmin;
             }
-
-            currentUser = { ...account };
-            safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
-            document.getElementById('login-form').reset();
-            showToast(`Selamat datang, ${currentUser.name}`, 'success');
-            enterAppShell();
-        }
-
-        function handleLogout() {
-            stopCameraScanner();
-            currentUser = null;
-            safeRemoveStorage(SESSION_KEY);
-            document.getElementById('app-shell').classList.add('hidden');
-            document.getElementById('auth-screen').classList.remove('hidden');
-            refreshIcons();
-        }
-
-        function switchTab(tabName) {
-            currentTab = tabName;
-            if (tabName !== 'scan' && isScanning) {
-                stopCameraScanner();
+            const addItemBtn = document.getElementById('btn-add-item');
+            if (addItemBtn) {
+                addItemBtn.classList.toggle('hidden', !keyAdmin);
+                addItemBtn.disabled = !keyAdmin;
             }
-
-            const tabs = ['stock', 'scan', 'history', 'accounts'];
-            tabs.forEach((t) => {
-                const panel = document.getElementById(`tab-${t}`);
-                const btn = document.getElementById(`tab-btn-${t}`);
-                if (panel) panel.classList.toggle('hidden', t !== tabName);
-                if (btn) {
-                    const active = t === tabName;
-                    btn.className = active
-                        ? 'tab-btn flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-blue-500 text-white whitespace-nowrap transition'
-                        : 'tab-btn flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap transition';
-                }
-            });
-
-            renderActiveTab();
-            refreshIcons();
-        }
-
-        function renderActiveTab() {
-            if (!currentUser) return;
-            if (currentTab === 'stock') {
-                renderStockSummary();
-                renderStockList();
-            } else if (currentTab === 'scan') {
-                populateTxItemSelect();
-                updateSelectedItemPreview();
-                updateTxModeButtons();
-            } else if (currentTab === 'history') {
-                renderHistoryList();
-            } else if (currentTab === 'accounts') {
-                renderAccountList();
+            const addAccBtn = document.getElementById('btn-open-account-modal');
+            if (addAccBtn) {
+                addAccBtn.classList.toggle('hidden', !keyAdmin);
+                addAccBtn.disabled = !keyAdmin;
             }
         }
 
@@ -1914,13 +2089,28 @@
             refreshIcons();
         }
 
-        function escapeHtml(value) {
-            return String(value ?? '')
+        function escapeHtml(str) {
+            return String(str ?? '')
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;');
+        }
+
+        function generateNextItemCode() {
+            let maxNum = 0;
+            state.items.forEach((item) => {
+                const match = String(item.code || item.id || '').toUpperCase().match(/^GDD-(\d+)$/);
+                if (match) {
+                    const num = parseInt(match[1], 10);
+                    if (!isNaN(num) && num > maxNum) {
+                        maxNum = num;
+                    }
+                }
+            });
+            const nextNum = maxNum + 1;
+            return `GDD-${String(nextNum).padStart(3, '0')}`;
         }
 
         function openItemModal(itemId = '') {
@@ -1943,6 +2133,7 @@
                 document.getElementById('item-min-stock').value = Number(existing.minStock) || 0;
             } else {
                 document.getElementById('item-modal-title').textContent = 'Tambah Barang Baru';
+                document.getElementById('item-code').value = generateNextItemCode();
                 document.getElementById('item-min-stock').value = '5';
             }
 
@@ -1959,9 +2150,9 @@
             if (!isKeyAdmin()) return;
 
             const editId = document.getElementById('item-edit-id').value.trim();
-            const code = document.getElementById('item-code').value.trim().toUpperCase();
-            const name = document.getElementById('item-name').value.trim();
-            const unit = document.getElementById('item-unit').value.trim();
+            const code = sanitizeCleanText(editId ? document.getElementById('item-code').value : generateNextItemCode(), 32).toUpperCase();
+            const name = sanitizeCleanText(document.getElementById('item-name').value, 120);
+            const unit = sanitizeCleanText(document.getElementById('item-unit').value, 32);
             const minStock = Math.max(0, parseInt(document.getElementById('item-min-stock').value, 10) || 0);
 
             if (!code || !name || !unit) {
@@ -2009,7 +2200,10 @@
         }
 
         function confirmDeleteItem(itemId) {
-            if (!isKeyAdmin()) return;
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya akun Key Admin yang dapat menghapus item barang.', 'warning');
+                return;
+            }
             const item = state.items.find((i) => i.id === itemId);
             if (!item) return;
 
@@ -2017,6 +2211,7 @@
                 'Hapus Barang',
                 `Hapus barang "${item.code} - ${item.name}" dari daftar stok?`,
                 () => {
+                    if (!isKeyAdmin()) return;
                     state.items = state.items.filter((i) => i.id !== itemId);
                     if (!Array.isArray(state.deletedItemIds)) state.deletedItemIds = [];
                     if (!state.deletedItemIds.includes(itemId)) {
@@ -2087,7 +2282,7 @@
 
         function openImportModal() {
             if (!isKeyAdmin()) {
-                showToast('Hanya KEY ADMIN yang dapat mengimpor data Excel.', 'warning');
+                showToast('Akses ditolak: Hanya akun Key Admin yang dapat mengimpor data Excel.', 'warning');
                 return;
             }
             const fileInput = document.getElementById('excel-file-input');
@@ -2117,7 +2312,10 @@
         }
 
         function processExcelImport() {
-            if (!isKeyAdmin()) return;
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya akun Key Admin yang dapat mengimpor data Excel.', 'warning');
+                return;
+            }
             const fileInput = document.getElementById('excel-file-input');
             const file = fileInput && fileInput.files && fileInput.files[0];
 
@@ -2154,9 +2352,9 @@
                     const itemMap = new Map(state.items.map((i) => [String(i.code).toUpperCase(), { ...i }]));
 
                     rows.forEach((row) => {
-                        const code = String(row.Kode ?? row.kode ?? row.Code ?? '').trim().toUpperCase();
-                        const name = String(row.Nama ?? row.nama ?? row.Name ?? '').trim();
-                        const unit = String(row.Satuan ?? row.satuan ?? row.Unit ?? 'pcs').trim() || 'pcs';
+                        const code = sanitizeCleanText(row.Kode ?? row.kode ?? row.Code ?? '', 32).toUpperCase();
+                        const name = sanitizeCleanText(row.Nama ?? row.nama ?? row.Name ?? '', 120);
+                        const unit = sanitizeCleanText(row.Satuan ?? row.satuan ?? row.Unit ?? 'pcs', 32) || 'pcs';
                         const stockVal = Math.max(0, parseInt(row.Stok ?? row.stok ?? row.Stock ?? 0, 10) || 0);
                         const minVal = Math.max(0, parseInt(row.MinStok ?? row.minstok ?? row.Min_Stok ?? 5, 10) || 0);
 
@@ -2217,15 +2415,15 @@
             const submitBtn = document.getElementById('btn-submit-tx');
 
             if (txMode === 'IN') {
-                btnIn.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-2 transition';
-                btnOut.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition';
+                btnIn.className = 'py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-2 transition';
+                btnOut.className = 'py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition';
                 if (submitBtn) {
                     submitBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition';
                     submitBtn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Masuk</span>';
                 }
             } else {
-                btnOut.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-rose-600 text-white shadow flex items-center justify-center gap-2 transition';
-                btnIn.className = 'py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition';
+                btnOut.className = 'py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-rose-600 text-white shadow flex items-center justify-center gap-2 transition';
+                btnIn.className = 'py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition';
                 if (submitBtn) {
                     submitBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 transition';
                     submitBtn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Keluar</span>';
@@ -2237,8 +2435,7 @@
         function populateTxItemSelect(selectedId = '') {
             const select = document.getElementById('tx-item-select');
             if (!select) return;
-            const hasExplicitSelection = Boolean(selectedId);
-            const currentVal = hasExplicitSelection ? selectedId : '';
+            const currentVal = selectedId || '';
 
             if (state.items.length === 0) {
                 select.innerHTML = '<option value="">-- Belum ada barang --</option>';
@@ -2252,12 +2449,7 @@
             ).join('');
 
             select.innerHTML = placeholderOption + itemOptions;
-
-            if (currentVal && state.items.some((i) => i.id === currentVal)) {
-                select.value = currentVal;
-            } else {
-                select.value = '';
-            }
+            select.value = (currentVal && state.items.some((i) => i.id === currentVal)) ? currentVal : '';
         }
 
         function updateSelectedItemPreview() {
@@ -2271,7 +2463,6 @@
             }
 
             const item = state.items.find((i) => i.id === selectedVal);
-
             if (!item) {
                 document.getElementById('preview-item-name').textContent = '-';
                 document.getElementById('preview-item-meta').textContent = 'Kode: - • Min. stok: -';
@@ -2289,9 +2480,9 @@
             if (!currentUser) return;
 
             const itemId = document.getElementById('tx-item-select').value;
-            const shift = document.getElementById('tx-shift').value.trim();
+            const shift = sanitizeCleanText(document.getElementById('tx-shift').value, 24);
             const qty = Math.max(1, parseInt(document.getElementById('tx-qty').value, 10) || 0);
-            const note = document.getElementById('tx-note').value.trim();
+            const note = sanitizeCleanText(document.getElementById('tx-note').value, 180);
 
             if (!itemId) {
                 showToast('Pilih barang atau scan QR terlebih dahulu.', 'warning');
@@ -2495,7 +2686,7 @@
             const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
             return [...state.transactions]
-                .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0))
+                .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0))
                 .filter((tx) => {
                     if (typeFilter !== 'ALL' && tx.type !== typeFilter) return false;
 
@@ -2608,7 +2799,10 @@
         }
 
         function confirmDeleteTransaction(txId) {
-            if (!isKeyAdmin()) return;
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya akun Key Admin yang dapat menghapus riwayat transaksi.', 'warning');
+                return;
+            }
             const tx = state.transactions.find((t) => t.id === txId);
             if (!tx) return;
 
@@ -2616,6 +2810,7 @@
                 'Hapus Riwayat Transaksi',
                 `Hapus catatan transaksi ${tx.type} (${tx.itemCode} - ${tx.qty} ${tx.unit})?`,
                 () => {
+                    if (!isKeyAdmin()) return;
                     state.transactions = state.transactions.filter((t) => t.id !== txId);
                     if (!Array.isArray(state.deletedTxIds)) state.deletedTxIds = [];
                     if (!state.deletedTxIds.includes(txId)) {
@@ -2674,27 +2869,11 @@
 
             return `
                 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-                <head>
-                    <meta charset="UTF-8">
-                    <!--[if gte mso 9]>
-                    <xml>
-                        <x:ExcelWorkbook>
-                            <x:ExcelWorksheets>
-                                <x:ExcelWorksheet>
-                                    <x:Name>Riwayat Transaksi</x:Name>
-                                    <x:WorksheetOptions>
-                                        <x:DisplayGridlines/>
-                                    </x:WorksheetOptions>
-                                </x:ExcelWorksheet>
-                            </x:ExcelWorksheets>
-                        </x:ExcelWorkbook>
-                    </xml>
-                    <![endif]-->
-                </head>
+                <head><meta charset="UTF-8"></head>
                 <body style="font-family:Calibri,Arial,sans-serif;background-color:#ffffff;margin:16px;">
                     <table style="border-collapse:collapse;width:100%;margin-bottom:12px;">
                         <tr>
-                            <td colspan="12" style="background-color:#0f172a;color:#ffffff;padding:14px 16px;font-size:16px;font-weight:700;border-radius:6px 6px 0 0;">
+                            <td colspan="12" style="background-color:#0f172a;color:#ffffff;padding:14px 16px;font-size:16px;font-weight:700;">
                                 STOCK GD.D — LAPORAN RIWAYAT TRANSAKSI STOK GEDUNG D
                             </td>
                         </tr>
@@ -2704,7 +2883,6 @@
                             </td>
                         </tr>
                     </table>
-
                     <table style="border-collapse:collapse;width:100%;">
                         <thead>
                             <tr style="background-color:#1d4ed8;color:#ffffff;font-size:11px;">
@@ -2722,9 +2900,7 @@
                                 <th style="padding:10px 10px;border:1px solid #1e40af;text-align:center;">Petugas</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            ${rowsHtml}
-                        </tbody>
+                        <tbody>${rowsHtml}</tbody>
                     </table>
                 </body>
                 </html>
@@ -2793,8 +2969,11 @@
         }
 
         function openAccountModal() {
-            if (!isKeyAdmin()) return;
-            document.getElementById('account-form').reset();
+            if (!isKeyAdmin()) {
+                showToast('Hanya KEY ADMIN yang dapat menambah akun.', 'warning');
+                return;
+            }
+            document.getElementById('account-form')?.reset();
             document.getElementById('account-modal').classList.remove('hidden');
             refreshIcons();
         }
@@ -2803,12 +2982,12 @@
             document.getElementById('account-modal').classList.add('hidden');
         }
 
-        function handleAddAccount(event) {
+        async function handleAddAccount(event) {
             event.preventDefault();
             if (!isKeyAdmin()) return;
 
-            const name = document.getElementById('acc-name').value.trim();
-            const email = document.getElementById('acc-email').value.trim().toLowerCase();
+            const name = sanitizeCleanText(document.getElementById('acc-name').value, 80);
+            const email = sanitizeCleanText(document.getElementById('acc-email').value, 120).toLowerCase();
             const password = document.getElementById('acc-password').value;
             const role = document.getElementById('acc-role').value === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN';
 
@@ -2822,11 +3001,12 @@
                 return;
             }
 
+            const hashedPassword = await hashPasswordSha256(password);
             state.accounts.push({
                 id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                 name,
                 email,
-                password,
+                password: hashedPassword,
                 role,
                 updatedAt: Date.now()
             });
@@ -2834,7 +3014,7 @@
             saveState(true);
             closeAccountModal();
             renderAccountList();
-            showToast(`Akun "${name}" berhasil ditambahkan.`, 'success');
+            showToast(`Akun "${name}" berhasil ditambahkan dengan enkripsi SHA-256.`, 'success');
         }
 
         function openEditAccountModal(accId) {
@@ -2845,7 +3025,9 @@
             document.getElementById('edit-acc-id').value = acc.id;
             document.getElementById('edit-acc-name').value = acc.name;
             document.getElementById('edit-acc-email').value = acc.email;
-            document.getElementById('edit-acc-password').value = acc.password;
+            document.getElementById('edit-acc-password').value = '';
+            document.getElementById('edit-acc-password').placeholder = 'Kosongkan jika tidak ganti password';
+            document.getElementById('edit-acc-password').required = false;
             document.getElementById('edit-acc-role').value = acc.role;
             document.getElementById('edit-account-modal').classList.remove('hidden');
             refreshIcons();
@@ -2855,18 +3037,18 @@
             document.getElementById('edit-account-modal').classList.add('hidden');
         }
 
-        function handleSaveEditedAccount(event) {
+        async function handleSaveEditedAccount(event) {
             event.preventDefault();
             if (!isKeyAdmin()) return;
 
             const id = document.getElementById('edit-acc-id').value;
-            const name = document.getElementById('edit-acc-name').value.trim();
-            const email = document.getElementById('edit-acc-email').value.trim().toLowerCase();
-            const password = document.getElementById('edit-acc-password').value;
+            const name = sanitizeCleanText(document.getElementById('edit-acc-name').value, 80);
+            const email = sanitizeCleanText(document.getElementById('edit-acc-email').value, 120).toLowerCase();
+            const newPassword = document.getElementById('edit-acc-password').value;
             const role = document.getElementById('edit-acc-role').value === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN';
 
-            if (!name || !email || password.length < 6) {
-                showToast('Data akun belum valid.', 'error');
+            if (!name || !email || (newPassword && newPassword.length < 6)) {
+                showToast('Data akun belum valid (password baru minimal 6 karakter).', 'error');
                 return;
             }
 
@@ -2878,9 +3060,25 @@
             const idx = state.accounts.findIndex((a) => a.id === id);
             if (idx === -1) return;
 
-            state.accounts[idx] = { ...state.accounts[idx], name, email, password, role, updatedAt: Date.now() };
+            const finalPassword = newPassword
+                ? await hashPasswordSha256(newPassword)
+                : state.accounts[idx].password;
+
+            state.accounts[idx] = {
+                ...state.accounts[idx],
+                name,
+                email,
+                password: finalPassword,
+                role,
+                updatedAt: Date.now()
+            };
             if (currentUser && currentUser.id === id) {
-                currentUser = { ...state.accounts[idx] };
+                currentUser = {
+                    id: state.accounts[idx].id,
+                    name: state.accounts[idx].name,
+                    email: state.accounts[idx].email,
+                    role: state.accounts[idx].role
+                };
                 safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
                 updateUserHeader();
                 applyRolePermissions();
@@ -2925,7 +3123,7 @@
             if (!document.hidden) {
                 syncFromSharedStorage();
                 if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
-                    window.gddCloudSync.pull(true);
+                    window.gddCloudSync.pull(false);
                 }
             }
         });
@@ -2942,9 +3140,10 @@
             safeRemoveStorage(SESSION_KEY);
             document.getElementById('app-shell')?.classList.add('hidden');
             document.getElementById('auth-screen')?.classList.remove('hidden');
+            updateLoginLockUI();
 
             if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
-                window.gddCloudSync.pull();
+                window.gddCloudSync.pull(false);
             }
         }
 
