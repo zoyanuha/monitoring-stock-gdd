@@ -836,7 +836,7 @@
                     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                         <div>
                             <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Riwayat Transaksi Stok</h2>
-                            <p class="text-xs text-slate-500">Log mutasi barang masuk dan keluar Gedung D</p>
+                            <p class="text-xs text-slate-500">Log mutasi barang masuk dan keluar Gedung D (dari transaksi awal di atas)</p>
                         </div>
 
                         <div class="flex flex-wrap items-center gap-2">
@@ -1399,6 +1399,7 @@
                 }
             });
 
+            // Urutkan transaksi secara kronologis naik (transaksi paling awal di awal array)
             const mergedTransactions = Array.from(txMap.values())
                 .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
 
@@ -2675,6 +2676,7 @@
             document.getElementById('history-custom-date-wrapper').classList.toggle('hidden', rangeVal !== 'CUSTOM');
         }
 
+        // Urutan kronologis naik: transaksi awal berada di index 0 (paling atas), transaksi terbaru di bawah
         function getFilteredTransactions() {
             const query = (document.getElementById('history-search-input')?.value || '').trim().toLowerCase();
             const typeFilter = document.getElementById('history-type-filter')?.value || 'ALL';
@@ -2823,6 +2825,7 @@
             );
         }
 
+        // Template laporan Excel modern dengan ringkasan metrik dan urutan kronologis awal -> terbaru
         function buildModernExcelHtml(filteredTxs) {
             const totalIn = filteredTxs
                 .filter((t) => t.type === 'IN')
