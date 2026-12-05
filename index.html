@@ -1219,7 +1219,6 @@
         const ROOM_KEY = 'gdd_stock_gedung_d_room_v1';
         const DEVICE_ID_KEY = 'gdd_device_id_v1';
         const LOGIN_GUARD_KEY = 'gdd_login_guard_v1';
-        const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
         const MAX_LOGIN_ATTEMPTS = 5;
         const LOCKOUT_DURATION_MS = 30 * 1000;
 
@@ -1802,27 +1801,6 @@
             return false;
         }
 
-        let idleActivityTimer = null;
-        function resetIdleSessionTimer() {
-            if (idleActivityTimer) {
-                clearTimeout(idleActivityTimer);
-                idleActivityTimer = null;
-            }
-            if (!currentUser) return;
-            idleActivityTimer = setTimeout(() => {
-                if (currentUser) {
-                    handleLogout();
-                    showToast('Sesi berakhir otomatis karena tidak ada aktivitas selama 15 menit.', 'warning');
-                }
-            }, IDLE_TIMEOUT_MS);
-        }
-
-        ['click', 'keydown', 'touchstart', 'scroll'].forEach((evtName) => {
-            window.addEventListener(evtName, () => {
-                if (currentUser) resetIdleSessionTimer();
-            }, { passive: true });
-        });
-
         function isKeyAdmin() {
             if (!currentUser || !currentUser.id) return false;
             const verifiedAcc = state.accounts.find((a) => a.id === currentUser.id);
@@ -1894,7 +1872,6 @@
             applyRolePermissions();
             switchTab('stock');
             refreshIcons();
-            resetIdleSessionTimer();
             showToast(`Selamat datang, ${currentUser.name}!`, 'success');
 
             if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
@@ -1914,10 +1891,6 @@
         }
 
         function handleLogout() {
-            if (idleActivityTimer) {
-                clearTimeout(idleActivityTimer);
-                idleActivityTimer = null;
-            }
             stopCameraScanner();
             currentUser = null;
             safeRemoveStorage(SESSION_KEY);
@@ -3269,11 +3242,46 @@
 
         function initApp() {
             refreshIcons();
-            currentUser = null;
-            safeRemoveStorage(SESSION_KEY);
-            document.getElementById('app-shell')?.classList.add('hidden');
-            document.getElementById('auth-screen')?.classList.remove('hidden');
             updateLoginLockUI();
+
+            let restoredSession = null;
+            const rawSession = safeReadStorage(SESSION_KEY);
+            if (rawSession) {
+                try {
+                    const parsedSession = JSON.parse(rawSession);
+                    if (parsedSession && parsedSession.id) {
+                        const matchedAcc = state.accounts.find((a) => a.id === parsedSession.id);
+                        restoredSession = matchedAcc
+                            ? {
+                                id: matchedAcc.id,
+                                name: formatRoleLabel(matchedAcc.role || matchedAcc.name),
+                                email: matchedAcc.email,
+                                role: matchedAcc.role
+                            }
+                            : {
+                                id: parsedSession.id,
+                                name: formatRoleLabel(parsedSession.role || parsedSession.name),
+                                email: parsedSession.email || '',
+                                role: parsedSession.role || 'ADMIN'
+                            };
+                    }
+                } catch (_) {}
+            }
+
+            if (restoredSession) {
+                currentUser = restoredSession;
+                safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
+                document.getElementById('auth-screen')?.classList.add('hidden');
+                document.getElementById('app-shell')?.classList.remove('hidden');
+                updateUserHeader();
+                applyRolePermissions();
+                switchTab('stock');
+                refreshIcons();
+            } else {
+                currentUser = null;
+                document.getElementById('app-shell')?.classList.add('hidden');
+                document.getElementById('auth-screen')?.classList.remove('hidden');
+            }
 
             if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
                 window.gddCloudSync.pull(false);
