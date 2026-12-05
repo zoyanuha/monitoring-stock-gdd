@@ -552,7 +552,7 @@
                 <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
                     <div>
                         <label for="login-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Email Akun</label>
-                        <input type="email" id="login-email" required autocomplete="off" placeholder="keyadmin@gdd.local" class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm font-medium transition">
+                        <input type="email" id="login-email" required autocomplete="off" class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm font-medium transition">
                     </div>
 
                     <div>
@@ -611,7 +611,7 @@
                     <span id="role-badge" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30">
                         KEY ADMIN
                     </span>
-                    <button type="button" onclick="handleLogout()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white border border-slate-700 hover:border-rose-500 transition">
+                    <button type="button" onclick="confirmLogout()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white border border-slate-700 hover:border-rose-500 transition">
                         <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
                         <span>Keluar</span>
                     </button>
@@ -782,6 +782,8 @@
 
                         <form id="tx-form" onsubmit="handleTxSubmit(event)" class="space-y-4">
                             <div>
+                                <label for="tx-item-search" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Cari Nama Barang (Filter Manual)</label>
+                                <input type="text" id="tx-item-search" oninput="handleTxItemSearchInput()" placeholder="Ketik nama barang (contoh: masker, sarung, helm)..." autocomplete="off" class="w-full px-3.5 py-2.5 mb-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm font-medium transition">
                                 <label for="tx-item-select" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Pilih Barang</label>
                                 <select id="tx-item-select" onchange="updateSelectedItemPreview()" required class="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm font-semibold transition">
                                     <option value="">-- Pilih Barang --</option>
@@ -1900,6 +1902,17 @@
             }
         }
 
+        function confirmLogout() {
+            if (!currentUser) return;
+            openYesNoConfirmModal(
+                'Konfirmasi Keluar (Log Out)',
+                `Apakah Anda yakin ingin keluar dari sesi ${currentUser.name} (${currentUser.email})?`,
+                () => {
+                    handleLogout();
+                }
+            );
+        }
+
         function handleLogout() {
             if (idleActivityTimer) {
                 clearTimeout(idleActivityTimer);
@@ -1943,8 +1956,14 @@
             if (currentTab === 'stock') {
                 renderStockList();
             } else if (currentTab === 'scan') {
-                populateTxItemSelect(document.getElementById('tx-item-select')?.value || '');
-                updateSelectedItemPreview();
+                const txSelect = document.getElementById('tx-item-select');
+                const txSearch = document.getElementById('tx-item-search');
+                const isSelectFocused = Boolean(txSelect && document.activeElement === txSelect);
+                const isSearchFocused = Boolean(txSearch && document.activeElement === txSearch);
+                if (!isSelectFocused && !isSearchFocused) {
+                    populateTxItemSelect(txSelect?.value || '', txSearch?.value || '');
+                    updateSelectedItemPreview();
+                }
                 updateTxModeButtons();
             } else if (currentTab === 'history') {
                 renderHistoryList();
@@ -2170,36 +2189,61 @@
             }
 
             if (editId) {
-                const idx = state.items.findIndex((i) => i.id === editId);
-                if (idx !== -1) {
-                    state.items[idx] = {
-                        ...state.items[idx],
-                        code,
-                        name,
-                        unit,
-                        minStock,
-                        updatedAt: Date.now()
-                    };
-                    showToast(`Barang "${code}" diperbarui.`, 'success');
-                }
+                openYesNoConfirmModal(
+                    'Konfirmasi Edit Barang',
+                    `Simpan perubahan data barang "${code} - ${name}" (satuan: ${unit}, min. stok: ${minStock})?`,
+                    () => {
+                        if (!isKeyAdmin()) return;
+                        const idx = state.items.findIndex((i) => i.id === editId);
+                        if (idx !== -1) {
+                            state.items[idx] = {
+                                ...state.items[idx],
+                                code,
+                                name,
+                                unit,
+                                minStock,
+                                updatedAt: Date.now()
+                            };
+                            saveState(true);
+                            closeItemModal();
+                            renderStockList();
+                            populateTxItemSelect(
+                                document.getElementById('tx-item-select')?.value || '',
+                                document.getElementById('tx-item-search')?.value || ''
+                            );
+                            updateSelectedItemPreview();
+                            showToast(`Barang "${code}" diperbarui.`, 'success');
+                        }
+                    }
+                );
             } else {
-                state.items.push({
-                    id: code,
-                    code,
-                    name,
-                    unit,
-                    stock: 0,
-                    minStock,
-                    updatedAt: Date.now()
-                });
-                showToast(`Barang "${code}" ditambahkan.`, 'success');
+                openYesNoConfirmModal(
+                    'Konfirmasi Tambah Barang',
+                    `Tambahkan barang baru "${code} - ${name}" (satuan: ${unit}, min. stok: ${minStock}) ke daftar stok?`,
+                    () => {
+                        if (!isKeyAdmin()) return;
+                        const latestCode = generateNextItemCode();
+                        state.items.push({
+                            id: latestCode,
+                            code: latestCode,
+                            name,
+                            unit,
+                            stock: 0,
+                            minStock,
+                            updatedAt: Date.now()
+                        });
+                        saveState(true);
+                        closeItemModal();
+                        renderStockList();
+                        populateTxItemSelect(
+                            document.getElementById('tx-item-select')?.value || '',
+                            document.getElementById('tx-item-search')?.value || ''
+                        );
+                        updateSelectedItemPreview();
+                        showToast(`Barang "${latestCode}" ditambahkan.`, 'success');
+                    }
+                );
             }
-
-            saveState(true);
-            closeItemModal();
-            renderStockList();
-            populateTxItemSelect();
-            updateSelectedItemPreview();
         }
 
         function confirmDeleteItem(itemId) {
@@ -2223,7 +2267,10 @@
                     saveState(true);
                     showToast(`Barang "${item.code}" dihapus.`, 'success');
                     renderStockList();
-                    populateTxItemSelect();
+                    populateTxItemSelect(
+                        document.getElementById('tx-item-select')?.value || '',
+                        document.getElementById('tx-item-search')?.value || ''
+                    );
                     updateSelectedItemPreview();
                 }
             );
@@ -2388,7 +2435,10 @@
                     saveState(true);
                     closeImportModal();
                     renderStockList();
-                    populateTxItemSelect();
+                    populateTxItemSelect(
+                        document.getElementById('tx-item-select')?.value || '',
+                        document.getElementById('tx-item-search')?.value || ''
+                    );
                     updateSelectedItemPreview();
                     showToast(`Berhasil mengimpor ${importedCount} data barang.`, 'success');
                 } catch (_) {
@@ -2435,10 +2485,19 @@
             refreshIcons();
         }
 
-        function populateTxItemSelect(selectedId = '') {
+        function populateTxItemSelect(selectedId = '', searchQuery = '') {
             const select = document.getElementById('tx-item-select');
             if (!select) return;
             const currentVal = selectedId || '';
+            const normalizedQuery = String(searchQuery || '').trim().toLowerCase();
+
+            const filteredItems = state.items.filter((item) => {
+                if (!normalizedQuery) return true;
+                return (
+                    String(item.name || '').toLowerCase().includes(normalizedQuery) ||
+                    String(item.code || '').toLowerCase().includes(normalizedQuery)
+                );
+            });
 
             if (state.items.length === 0) {
                 select.innerHTML = '<option value="">-- Belum ada barang --</option>';
@@ -2446,13 +2505,41 @@
                 return;
             }
 
+            if (filteredItems.length === 0) {
+                select.innerHTML = '<option value="">-- Barang tidak ditemukan --</option>';
+                select.value = '';
+                return;
+            }
+
             const placeholderOption = '<option value="">-- Pilih Barang --</option>';
-            const itemOptions = state.items.map((item) =>
-                `<option value="${escapeHtml(item.id)}">${escapeHtml(item.code)} - ${escapeHtml(item.name)} (Stok: ${Number(item.stock) || 0} ${escapeHtml(item.unit)})</option>`
+            const itemOptions = filteredItems.map((item) =>
+                `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} (${escapeHtml(item.code)} • Stok: ${Number(item.stock) || 0} ${escapeHtml(item.unit)})</option>`
             ).join('');
 
             select.innerHTML = placeholderOption + itemOptions;
-            select.value = (currentVal && state.items.some((i) => i.id === currentVal)) ? currentVal : '';
+            select.value = (currentVal && filteredItems.some((i) => i.id === currentVal)) ? currentVal : '';
+        }
+
+        function handleTxItemSearchInput() {
+            const searchInput = document.getElementById('tx-item-search');
+            const select = document.getElementById('tx-item-select');
+            const query = searchInput ? searchInput.value : '';
+            const prevSelected = select ? select.value : '';
+
+            populateTxItemSelect(prevSelected, query);
+
+            if (select && !select.value && String(query).trim().length > 0) {
+                const q = String(query).trim().toLowerCase();
+                const matches = state.items.filter((item) =>
+                    String(item.name || '').toLowerCase().includes(q) ||
+                    String(item.code || '').toLowerCase().includes(q)
+                );
+                if (matches.length === 1) {
+                    select.value = matches[0].id;
+                }
+            }
+
+            updateSelectedItemPreview();
         }
 
         function updateSelectedItemPreview() {
@@ -2557,10 +2644,12 @@
                     saveState(true);
 
                     document.getElementById('tx-item-select').value = '';
+                    const searchInput = document.getElementById('tx-item-search');
+                    if (searchInput) searchInput.value = '';
                     document.getElementById('tx-shift').value = '';
                     document.getElementById('tx-qty').value = '1';
                     document.getElementById('tx-note').value = '';
-                    populateTxItemSelect('');
+                    populateTxItemSelect('', '');
                     updateSelectedItemPreview();
                     renderStockSummary();
 
@@ -2606,7 +2695,9 @@
                         );
 
                         if (matched) {
-                            populateTxItemSelect(matched.id);
+                            const searchInput = document.getElementById('tx-item-search');
+                            if (searchInput) searchInput.value = '';
+                            populateTxItemSelect(matched.id, '');
                             updateSelectedItemPreview();
                             const shiftSelect = document.getElementById('tx-shift');
                             const qtyInput = document.getElementById('tx-qty');
@@ -3069,7 +3160,7 @@
             document.getElementById('edit-account-modal').classList.add('hidden');
         }
 
-        async function handleSaveEditedAccount(event) {
+        function handleSaveEditedAccount(event) {
             event.preventDefault();
             if (!isKeyAdmin()) return;
 
@@ -3092,34 +3183,44 @@
             const idx = state.accounts.findIndex((a) => a.id === id);
             if (idx === -1) return;
 
-            const finalPassword = newPassword
-                ? await hashPasswordSha256(newPassword)
-                : state.accounts[idx].password;
+            openYesNoConfirmModal(
+                'Konfirmasi Edit Akun',
+                `Simpan perubahan data akun "${name}" (${email}, role ${role})?`,
+                async () => {
+                    if (!isKeyAdmin()) return;
+                    const targetIdx = state.accounts.findIndex((a) => a.id === id);
+                    if (targetIdx === -1) return;
 
-            state.accounts[idx] = {
-                ...state.accounts[idx],
-                name,
-                email,
-                password: finalPassword,
-                role,
-                updatedAt: Date.now()
-            };
-            if (currentUser && currentUser.id === id) {
-                currentUser = {
-                    id: state.accounts[idx].id,
-                    name: formatRoleLabel(state.accounts[idx].role || state.accounts[idx].name),
-                    email: state.accounts[idx].email,
-                    role: state.accounts[idx].role
-                };
-                safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
-                updateUserHeader();
-                applyRolePermissions();
-            }
+                    const finalPassword = newPassword
+                        ? await hashPasswordSha256(newPassword)
+                        : state.accounts[targetIdx].password;
 
-            saveState(true);
-            closeEditAccountModal();
-            renderAccountList();
-            showToast('Perubahan akun disimpan.', 'success');
+                    state.accounts[targetIdx] = {
+                        ...state.accounts[targetIdx],
+                        name,
+                        email,
+                        password: finalPassword,
+                        role,
+                        updatedAt: Date.now()
+                    };
+                    if (currentUser && currentUser.id === id) {
+                        currentUser = {
+                            id: state.accounts[targetIdx].id,
+                            name: formatRoleLabel(state.accounts[targetIdx].role || state.accounts[targetIdx].name),
+                            email: state.accounts[targetIdx].email,
+                            role: state.accounts[targetIdx].role
+                        };
+                        safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
+                        updateUserHeader();
+                        applyRolePermissions();
+                    }
+
+                    saveState(true);
+                    closeEditAccountModal();
+                    renderAccountList();
+                    showToast('Perubahan akun disimpan.', 'success');
+                }
+            );
         }
 
         function confirmDeleteAccount(accId) {
