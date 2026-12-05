@@ -1268,7 +1268,7 @@
         const DEFAULT_ACCOUNTS = [
             {
                 id: 'acc-keyadmin',
-                name: 'Key Admin Gedung D',
+                name: 'Key Admin',
                 email: 'keyadmin@gdd.local',
                 password: 'password123',
                 role: 'KEY_ADMIN',
@@ -1276,7 +1276,7 @@
             },
             {
                 id: 'acc-admin1',
-                name: 'Admin Gudang D',
+                name: 'Admin',
                 email: 'admin@gdd.local',
                 password: 'password123',
                 role: 'ADMIN',
@@ -1306,11 +1306,19 @@
                 stockBefore: 0,
                 stockAfter: 25,
                 note: 'Stok awal Gedung D',
-                userName: 'Key Admin Gedung D',
+                userName: 'Key Admin',
                 userRole: 'KEY_ADMIN',
                 timestamp: 1700000000000
             }
         ];
+
+        function formatRoleLabel(roleOrName) {
+            const raw = String(roleOrName || '').trim().toLowerCase();
+            if (raw === 'key_admin' || raw.includes('key_admin') || raw.includes('keyadmin') || raw.includes('key admin')) {
+                return 'Key Admin';
+            }
+            return 'Admin';
+        }
 
         function createInitialState() {
             return {
@@ -1399,7 +1407,6 @@
                 }
             });
 
-            // Urutkan transaksi secara kronologis naik (transaksi paling awal di awal array)
             const mergedTransactions = Array.from(txMap.values())
                 .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
 
@@ -1577,9 +1584,6 @@
             } catch (_) {}
         }
 
-        // =====================================================================
-        // MODAL KONFIRMASI YES / NO & PANDUAN INSTAL
-        // =====================================================================
         function openYesNoConfirmModal(title, message, onYesCallback) {
             pendingConfirmAction = typeof onYesCallback === 'function' ? onYesCallback : null;
             document.getElementById('confirm-delete-title').textContent = title || 'Konfirmasi';
@@ -1689,9 +1693,6 @@
             }
         }
 
-        // =====================================================================
-        // SECURITY MODULE: HASHING SHA-256, SANITASI INPUT & BRUTE-FORCE GUARD
-        // =====================================================================
         async function hashPasswordSha256(plainPassword, salt = 'gdd_sec_salt_2026') {
             const raw = `${salt}:${String(plainPassword || '')}`;
             try {
@@ -1875,7 +1876,7 @@
 
             currentUser = {
                 id: matched.id,
-                name: matched.name,
+                name: formatRoleLabel(matched.role || matched.name),
                 email: matched.email,
                 role: matched.role
             };
@@ -1894,7 +1895,7 @@
             resetIdleSessionTimer();
             showToast(`Selamat datang, ${currentUser.name}!`, 'success');
 
-            if (window.gddCloudSync && typeof window.gddCloudSync.pull === 'function') {
+            if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
                 window.gddCloudSync.pull(false);
             }
         }
@@ -1955,7 +1956,8 @@
 
         function updateUserHeader() {
             if (!currentUser) return;
-            document.getElementById('active-user-subtitle').textContent = `${currentUser.name} (${currentUser.email})`;
+            const shortUserLabel = formatRoleLabel(currentUser.role || currentUser.name);
+            document.getElementById('active-user-subtitle').textContent = `${shortUserLabel} (${currentUser.email})`;
             const badge = document.getElementById('role-badge');
             if (badge) {
                 badge.textContent = currentUser.role === 'KEY_ADMIN' ? 'KEY ADMIN' : 'ADMIN';
@@ -2546,7 +2548,7 @@
                         stockBefore: activeStockBefore,
                         stockAfter,
                         note,
-                        userName: currentUser.name,
+                        userName: formatRoleLabel(currentUser.role || currentUser.name),
                         userRole: currentUser.role,
                         timestamp: nowTs
                     };
@@ -2676,7 +2678,6 @@
             document.getElementById('history-custom-date-wrapper').classList.toggle('hidden', rangeVal !== 'CUSTOM');
         }
 
-        // Urutan kronologis naik: transaksi awal berada di index 0 (paling atas), transaksi terbaru di bawah
         function getFilteredTransactions() {
             const query = (document.getElementById('history-search-input')?.value || '').trim().toLowerCase();
             const typeFilter = document.getElementById('history-type-filter')?.value || 'ALL';
@@ -2732,11 +2733,7 @@
             const rawRole = typeof txOrRole === 'string'
                 ? txOrRole
                 : (txOrRole?.userRole || txOrRole?.userName || '');
-            const normalized = String(rawRole).trim().toLowerCase();
-            if (normalized.includes('key_admin') || normalized.includes('keyadmin') || normalized.includes('key admin')) {
-                return 'Keyadmin';
-            }
-            return 'Admin';
+            return formatRoleLabel(rawRole);
         }
 
         function renderHistoryList() {
@@ -2825,7 +2822,6 @@
             );
         }
 
-        // Template laporan Excel modern dengan ringkasan metrik dan urutan kronologis awal -> terbaru
         function buildModernExcelHtml(filteredTxs) {
             const totalIn = filteredTxs
                 .filter((t) => t.type === 'IN')
@@ -3111,7 +3107,7 @@
             if (currentUser && currentUser.id === id) {
                 currentUser = {
                     id: state.accounts[idx].id,
-                    name: state.accounts[idx].name,
+                    name: formatRoleLabel(state.accounts[idx].role || state.accounts[idx].name),
                     email: state.accounts[idx].email,
                     role: state.accounts[idx].role
                 };
