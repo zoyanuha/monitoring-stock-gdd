@@ -76,7 +76,8 @@
     <!-- QR Code Generator Library -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
-    <!-- QR Code Scanner Library -->
+    <!-- QR Code Scanner Libraries (jsQR untuk iOS Safari + html5-qrcode) -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 
     <!-- SheetJS (XLSX) for Excel Import & Export -->
@@ -502,6 +503,12 @@
         #qr-reader {
             border: none !important;
         }
+        #ios-qr-video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 1rem;
+        }
         @media print {
             @page {
                 size: auto;
@@ -777,6 +784,8 @@
 
                         <div class="relative w-full aspect-[4/3] rounded-2xl bg-slate-950 overflow-hidden border border-slate-800 flex items-center justify-center">
                             <div id="qr-reader" class="w-full h-full"></div>
+                            <video id="ios-qr-video" class="hidden" playsinline webkit-playsinline muted autoplay></video>
+                            <canvas id="ios-qr-canvas" class="hidden"></canvas>
 
                             <div id="scanner-placeholder" class="text-center p-6 space-y-2 pointer-events-none">
                                 <div class="w-14 h-14 rounded-2xl bg-slate-800 text-blue-400 flex items-center justify-center mx-auto">
@@ -1543,6 +1552,8 @@
         let txMode = 'IN';
         let html5QrCode = null;
         let isScanning = false;
+        let iosMediaStream = null;
+        let iosScanRafId = null;
         let lastScannedCode = '';
         let lastScanTime = 0;
         let pendingConfirmAction = null;
@@ -2886,101 +2897,130 @@
 
         async function startCameraScanner() {
             if (isScanning) return;
-            if (typeof Html5Qrcode === 'undefined') {
-                showToast('Library kamera QR belum dimuat.', 'error');
-                return;
-            }
 
             if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
                 showToast('Kamera iPhone/Safari wajib dibuka lewat tautan HTTPS.', 'error');
                 return;
             }
 
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+                showToast('Browser tidak mendukung akses kamera langsung. Gunakan "Scan via Foto Kamera" di bawah.', 'warning');
+                return;
+            }
+
+            const placeholderEl = document.getElementById('scanner-placeholder');
+            const laserEl = document.getElementById('scanner-laser-overlay');
+            const statusPill = document.getElementById('scanner-status-pill');
+            const qrReaderEl = document.getElementById('qr-reader');
+            const videoEl = document.getElementById('ios-qr-video');
+            const canvasEl = document.getElementById('ios-qr-canvas');
+
             try {
-                if (html5QrCode) {
-                    try { await html5QrCode.clear(); } catch (_) {}
+                placeholderEl.classList.add('hidden');
+                laserEl.classList.remove('hidden');
+                statusPill.textContent = 'Membuka Kamera...';
+                statusPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
+
+                // Gunakan getUserMedia native langsung agar kompatibel 100% dengan iPhone / iOS Safari & Chrome iOS
+                let stream = null;
+                const constraintsList = [
+                    { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+                    { video: { facingMode: 'environment' }, audio: false },
+                    { video: true, audio: false }
+                ];
+
+                for (const constraints of constraintsList) {
+                    try {
+                        stream = await navigator.mediaDevices.getUserMedia(constraints);
+                        if (stream) break;
+                    } catch (_) {}
                 }
-                const qrFormats = (typeof Html5QrcodeSupportedFormats !== 'undefined' && Html5QrcodeSupportedFormats.QR_CODE !== undefined)
-                    ? [Html5QrcodeSupportedFormats.QR_CODE]
-                    : undefined;
-                html5QrCode = new Html5Qrcode('qr-reader', {
-                    formatsToSupport: qrFormats,
-                    useBarCodeDetectorIfSupported: true,
-                    verbose: false
+
+                if (!stream) {
+                    throw new Error('Tidak dapat memperoleh aliran kamera');
+                }
+
+                iosMediaStream = stream;
+                if (qrReaderEl) qrReaderEl.classList.add('hidden');
+                videoEl.classList.remove('hidden');
+                videoEl.setAttribute('playsinline', 'true');
+                videoEl.setAttribute('webkit-playsinline', 'true');
+                videoEl.setAttribute('muted', 'true');
+                videoEl.setAttribute('autoplay', 'true');
+                videoEl.playsInline = true;
+                videoEl.muted = true;
+                videoEl.srcObject = stream;
+
+                await new Promise((resolve) => {
+                    if (videoEl.readyState >= 2) {
+                        resolve();
+                    } else {
+                        videoEl.onloadedmetadata = () => resolve();
+                        setTimeout(resolve, 1200);
+                    }
                 });
 
-                document.getElementById('scanner-placeholder').classList.add('hidden');
-                document.getElementById('scanner-laser-overlay').classList.remove('hidden');
-                document.getElementById('scanner-status-pill').textContent = 'Membuka Kamera...';
-                document.getElementById('scanner-status-pill').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
-
-                const scanConfig = {
-                    fps: isIosDevice() ? 15 : 12,
-                    qrbox: (viewfinderWidth, viewfinderHeight) => {
-                        const minEdge = Math.max(140, Math.min(viewfinderWidth || 260, viewfinderHeight || 260));
-                        const boxSize = Math.floor(minEdge * 0.74);
-                        return { width: boxSize, height: boxSize };
-                    },
-                    disableFlip: false
-                };
-
-                const onQrSuccess = (decodedText) => {
-                    handleDecodedQrPayload(decodedText);
-                };
-
-                let started = false;
-                // Pada iPhone/iOS Safari, enumerasi deviceId kamera belakang sering jauh lebih stabil daripada facingMode saja
-                if (isIosDevice() && typeof Html5Qrcode.getCameras === 'function') {
-                    try {
-                        const devices = await Html5Qrcode.getCameras();
-                        if (Array.isArray(devices) && devices.length > 0) {
-                            const backCam = devices.find((d) => /back|rear|belakang|environment|wide/i.test(d.label || ''))
-                                || devices[devices.length - 1];
-                            await html5QrCode.start(backCam.id, scanConfig, onQrSuccess, () => {});
-                            started = true;
-                        }
-                    } catch (_) {
-                        started = false;
-                    }
-                }
-
-                if (!started) {
-                    try {
-                        await html5QrCode.start({ facingMode: 'environment' }, scanConfig, onQrSuccess, () => {});
-                        started = true;
-                    } catch (_) {
-                        await html5QrCode.start({ facingMode: 'user' }, scanConfig, onQrSuccess, () => {});
-                        started = true;
-                    }
-                }
-
-                // Pastikan elemen <video> di iOS Safari memiliki playsinline, muted, dan autoplay agar tidak layar hitam/beku
-                setTimeout(() => {
-                    const videoEl = document.querySelector('#qr-reader video');
-                    if (videoEl) {
-                        videoEl.setAttribute('playsinline', 'true');
-                        videoEl.setAttribute('webkit-playsinline', 'true');
-                        videoEl.setAttribute('muted', 'true');
-                        videoEl.setAttribute('autoplay', 'true');
-                        videoEl.playsInline = true;
-                        videoEl.muted = true;
-                        if (videoEl.paused && typeof videoEl.play === 'function') {
-                            videoEl.play().catch(() => {});
-                        }
-                    }
-                }, 150);
+                await videoEl.play().catch(() => {});
 
                 isScanning = true;
-                document.getElementById('scanner-status-pill').textContent = 'Kamera Aktif';
-                document.getElementById('scanner-status-pill').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
+                statusPill.textContent = 'Kamera Aktif';
+                statusPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
                 document.getElementById('btn-start-camera').disabled = true;
                 document.getElementById('btn-stop-camera').disabled = false;
+
+                let nativeDetector = null;
+                if ('BarcodeDetector' in window) {
+                    try {
+                        nativeDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+                    } catch (_) {
+                        nativeDetector = null;
+                    }
+                }
+
+                const ctx = canvasEl ? canvasEl.getContext('2d', { willReadFrequently: true }) : null;
+                let lastFrameCheck = 0;
+
+                const scanVideoFrame = async (now) => {
+                    if (!isScanning) return;
+
+                    if (now - lastFrameCheck >= 140 && videoEl.readyState >= videoEl.HAVE_ENOUGH_DATA && videoEl.videoWidth > 0) {
+                        lastFrameCheck = now;
+                        try {
+                            if (nativeDetector) {
+                                const codes = await nativeDetector.detect(videoEl);
+                                if (Array.isArray(codes) && codes.length > 0 && codes[0].rawValue) {
+                                    handleDecodedQrPayload(codes[0].rawValue);
+                                }
+                            } else if (typeof jsQR === 'function' && ctx && canvasEl) {
+                                const maxDim = 640;
+                                const scale = Math.min(1, maxDim / Math.max(videoEl.videoWidth, videoEl.videoHeight));
+                                const w = Math.max(1, Math.floor(videoEl.videoWidth * scale));
+                                const h = Math.max(1, Math.floor(videoEl.videoHeight * scale));
+                                if (canvasEl.width !== w || canvasEl.height !== h) {
+                                    canvasEl.width = w;
+                                    canvasEl.height = h;
+                                }
+                                ctx.drawImage(videoEl, 0, 0, w, h);
+                                const imgData = ctx.getImageData(0, 0, w, h);
+                                const qrResult = jsQR(imgData.data, w, h, { inversionAttempts: 'attemptBoth' });
+                                if (qrResult && qrResult.data) {
+                                    handleDecodedQrPayload(qrResult.data);
+                                }
+                            }
+                        } catch (_) {}
+                    }
+
+                    if (isScanning) {
+                        iosScanRafId = requestAnimationFrame(scanVideoFrame);
+                    }
+                };
+
+                iosScanRafId = requestAnimationFrame(scanVideoFrame);
             } catch (_) {
-                document.getElementById('scanner-placeholder').classList.remove('hidden');
-                document.getElementById('scanner-laser-overlay').classList.add('hidden');
-                document.getElementById('scanner-status-pill').textContent = 'Gagal Akses Kamera';
-                document.getElementById('scanner-status-pill').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700';
-                showToast('Kamera live diblokir iOS/browser. Gunakan tombol "Scan via Foto Kamera" di bawah atau izinkan kamera di Pengaturan Safari.', 'warning');
+                await stopCameraScanner();
+                statusPill.textContent = 'Gagal Akses Kamera';
+                statusPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700';
+                showToast('Izin kamera Safari ditolak atau sedang dipakai aplikasi lain. Cek Pengaturan > Safari > Kamera atau gunakan "Scan via Foto Kamera".', 'warning');
             }
         }
 
@@ -3047,48 +3087,103 @@
                 await stopCameraScanner();
             }
 
-            if (typeof Html5Qrcode === 'undefined') {
-                showToast('Library pemindai QR belum dimuat.', 'error');
-                return;
-            }
-
             showToast('Membaca QR dari foto kamera...', 'info');
             try {
-                const qrFormats = (typeof Html5QrcodeSupportedFormats !== 'undefined' && Html5QrcodeSupportedFormats.QR_CODE !== undefined)
-                    ? [Html5QrcodeSupportedFormats.QR_CODE]
-                    : undefined;
-                const fileScanner = new Html5Qrcode('qr-reader', {
-                    formatsToSupport: qrFormats,
-                    useBarCodeDetectorIfSupported: true,
-                    verbose: false
+                // Decode gambar secara native + jsQR agar foto beresolusi tinggi dari kamera iPhone tetap terbaca mulus
+                const imgUrl = URL.createObjectURL(file);
+                const imgEl = await new Promise((resolve, reject) => {
+                    const img = new Image();
+                    img.onload = () => resolve(img);
+                    img.onerror = reject;
+                    img.src = imgUrl;
                 });
-                const decoded = await fileScanner.scanFile(file, false);
-                try { await fileScanner.clear(); } catch (_) {}
-                lastScannedCode = '';
-                handleDecodedQrPayload(decoded);
+
+                let decodedValue = '';
+
+                if ('BarcodeDetector' in window) {
+                    try {
+                        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+                        const results = await detector.detect(imgEl);
+                        if (Array.isArray(results) && results.length > 0 && results[0].rawValue) {
+                            decodedValue = results[0].rawValue;
+                        }
+                    } catch (_) {}
+                }
+
+                if (!decodedValue && typeof jsQR === 'function') {
+                    const tempCanvas = document.createElement('canvas');
+                    const maxEdge = 1200;
+                    const ratio = Math.min(1, maxEdge / Math.max(imgEl.naturalWidth || 1, imgEl.naturalHeight || 1));
+                    const targetW = Math.max(1, Math.floor((imgEl.naturalWidth || 600) * ratio));
+                    const targetH = Math.max(1, Math.floor((imgEl.naturalHeight || 600) * ratio));
+                    tempCanvas.width = targetW;
+                    tempCanvas.height = targetH;
+                    const tCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+                    tCtx.drawImage(imgEl, 0, 0, targetW, targetH);
+                    const imageData = tCtx.getImageData(0, 0, targetW, targetH);
+                    const codeObj = jsQR(imageData.data, targetW, targetH, { inversionAttempts: 'attemptBoth' });
+                    if (codeObj && codeObj.data) {
+                        decodedValue = codeObj.data;
+                    }
+                }
+
+                URL.revokeObjectURL(imgUrl);
+
+                if (decodedValue) {
+                    lastScannedCode = '';
+                    handleDecodedQrPayload(decodedValue);
+                    return;
+                }
+
+                if (typeof Html5Qrcode !== 'undefined') {
+                    const fileScanner = new Html5Qrcode('qr-reader', { verbose: false });
+                    const fallbackDecoded = await fileScanner.scanFile(file, false);
+                    try { await fileScanner.clear(); } catch (_) {}
+                    lastScannedCode = '';
+                    handleDecodedQrPayload(fallbackDecoded);
+                    return;
+                }
+
+                throw new Error('QR tidak ditemukan');
             } catch (_) {
                 showToast('QR Code tidak terbaca pada foto. Pastikan fokus jelas dan tidak silau.', 'error');
             }
         }
 
         async function stopCameraScanner() {
-            if (!html5QrCode || !isScanning) {
-                isScanning = false;
-                document.getElementById('btn-start-camera').disabled = false;
-                document.getElementById('btn-stop-camera').disabled = true;
-                document.getElementById('scanner-placeholder').classList.remove('hidden');
-                document.getElementById('scanner-laser-overlay').classList.add('hidden');
-                document.getElementById('scanner-status-pill').textContent = 'Kamera Nonaktif';
-                document.getElementById('scanner-status-pill').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600';
-                return;
+            isScanning = false;
+
+            if (iosScanRafId) {
+                cancelAnimationFrame(iosScanRafId);
+                iosScanRafId = null;
             }
 
-            try {
-                await html5QrCode.stop();
-                await html5QrCode.clear();
-            } catch (_) {}
+            if (iosMediaStream) {
+                try {
+                    iosMediaStream.getTracks().forEach((track) => track.stop());
+                } catch (_) {}
+                iosMediaStream = null;
+            }
 
-            isScanning = false;
+            const videoEl = document.getElementById('ios-qr-video');
+            if (videoEl) {
+                try { videoEl.pause(); } catch (_) {}
+                videoEl.srcObject = null;
+                videoEl.classList.add('hidden');
+            }
+
+            const qrReaderEl = document.getElementById('qr-reader');
+            if (qrReaderEl) {
+                qrReaderEl.classList.remove('hidden');
+            }
+
+            if (html5QrCode) {
+                try {
+                    await html5QrCode.stop();
+                    await html5QrCode.clear();
+                } catch (_) {}
+            }
+
             document.getElementById('btn-start-camera').disabled = false;
             document.getElementById('btn-stop-camera').disabled = true;
             document.getElementById('scanner-placeholder').classList.remove('hidden');
