@@ -503,26 +503,63 @@
             border: none !important;
         }
         @media print {
-            body * {
-                visibility: hidden;
+            @page {
+                size: auto;
+                margin: 12mm;
             }
-            #qr-print-area, #qr-print-area * {
-                visibility: visible;
+            html, body {
+                height: auto !important;
+                min-height: 0 !important;
+                overflow: visible !important;
+                background: #ffffff !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
-            #qr-print-area {
-                position: fixed;
-                left: 50%;
-                top: 50%;
-                transform: translate(-50%, -50%);
-                width: 320px;
-                padding: 24px;
-                border: 2px solid #0f172a;
-                border-radius: 16px;
-                background: #ffffff;
-                box-shadow: none !important;
-            }
+            #toast-container,
+            #auth-screen,
+            #app-shell,
+            #item-modal,
+            #import-modal,
+            #account-modal,
+            #edit-account-modal,
+            #confirm-delete-modal,
+            #install-guide-modal,
             .no-print {
                 display: none !important;
+            }
+            #qr-modal {
+                position: static !important;
+                inset: auto !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                background: #ffffff !important;
+                backdrop-filter: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                height: auto !important;
+                min-height: 0 !important;
+            }
+            #qr-modal > div {
+                box-shadow: none !important;
+                border: none !important;
+                padding: 0 !important;
+                margin: 0 auto !important;
+                max-width: 320px !important;
+                width: 320px !important;
+            }
+            #qr-print-area {
+                position: static !important;
+                transform: none !important;
+                width: 300px !important;
+                margin: 0 auto !important;
+                padding: 20px !important;
+                border: 2px solid #0f172a !important;
+                border-radius: 16px !important;
+                background: #ffffff !important;
+                box-shadow: none !important;
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
             }
         }
     </style>
@@ -762,6 +799,13 @@
                             <button type="button" id="btn-stop-camera" onclick="stopCameraScanner()" disabled class="flex-1 min-w-[140px] py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
                                 <i data-lucide="video-off" class="w-4 h-4"></i>
                                 <span>Matikan Kamera</span>
+                            </button>
+                        </div>
+                        <div class="flex items-center justify-between gap-2">
+                            <input type="file" id="qr-image-file-input" accept="image/*" capture="environment" onchange="handleQrImageFileScan(event)" class="hidden">
+                            <button type="button" onclick="triggerQrPhotoScan()" class="w-full py-2.5 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition">
+                                <i data-lucide="camera" class="w-4 h-4 text-sky-400"></i>
+                                <span>Scan via Foto Kamera (Alternatif iPhone / iOS)</span>
                             </button>
                         </div>
                         <label class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs cursor-pointer select-none">
@@ -2352,28 +2396,161 @@
             document.getElementById('qr-modal').classList.add('hidden');
         }
 
-        function downloadQrLabelImage() {
-            const codeText = document.getElementById('qr-label-code').textContent || 'QR-LABEL';
-            const canvas = document.querySelector('#qr-code-canvas canvas');
-            const img = document.querySelector('#qr-code-canvas img');
+        function drawRoundedRectPath(ctx, x, y, width, height, radius) {
+            const r = Math.min(radius, width / 2, height / 2);
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.arcTo(x + width, y, x + width, y + height, r);
+            ctx.arcTo(x + width, y + height, x, y + height, r);
+            ctx.arcTo(x, y + height, x, y, r);
+            ctx.arcTo(x, y, x + width, y, r);
+            ctx.closePath();
+        }
 
-            let dataUrl = '';
-            if (canvas) {
-                dataUrl = canvas.toDataURL('image/png');
-            } else if (img && img.src) {
-                dataUrl = img.src;
+        function wrapCanvasLines(ctx, text, maxWidth, maxLines = 3) {
+            const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+            if (words.length === 0) return ['-'];
+            const lines = [];
+            let currentLine = words[0];
+
+            for (let i = 1; i < words.length; i++) {
+                const candidate = `${currentLine} ${words[i]}`;
+                if (ctx.measureText(candidate).width <= maxWidth) {
+                    currentLine = candidate;
+                } else {
+                    lines.push(currentLine);
+                    currentLine = words[i];
+                    if (lines.length >= maxLines) break;
+                }
             }
+            if (lines.length < maxLines) {
+                lines.push(currentLine);
+            }
+            if (lines.length === maxLines && words.join(' ') !== lines.join(' ')) {
+                let last = lines[maxLines - 1];
+                while (last.length > 3 && ctx.measureText(`${last}...`).width > maxWidth) {
+                    last = last.slice(0, -1);
+                }
+                lines[maxLines - 1] = `${last}...`;
+            }
+            return lines;
+        }
 
-            if (!dataUrl) {
+        function downloadQrLabelImage() {
+            const codeText = (document.getElementById('qr-label-code').textContent || 'QR-LABEL').trim();
+            const nameText = (document.getElementById('qr-label-name').textContent || 'Nama Barang').trim();
+            const unitText = (document.getElementById('qr-label-unit').textContent || 'Satuan: pcs').trim();
+            const qrCanvas = document.querySelector('#qr-code-canvas canvas');
+            const qrImg = document.querySelector('#qr-code-canvas img');
+
+            const sourceEl = qrCanvas || (qrImg && qrImg.complete && qrImg.naturalWidth > 0 ? qrImg : null);
+            if (!sourceEl) {
                 showToast('QR Code belum siap diunduh.', 'warning');
                 return;
             }
 
+            const scale = 2;
+            const cardWidth = 420;
+            const padX = 32;
+            const padTop = 32;
+            const padBottom = 28;
+            const qrBoxSize = 240;
+            const qrInnerPad = 14;
+
+            const measureCanvas = document.createElement('canvas');
+            const mCtx = measureCanvas.getContext('2d');
+            mCtx.font = '800 22px Inter, Arial, sans-serif';
+            const nameLines = wrapCanvasLines(mCtx, nameText, cardWidth - padX * 2, 3);
+            const nameLineHeight = 29;
+
+            const badgeHeight = 34;
+            const gapAfterBadge = 18;
+            const gapAfterName = 20;
+            const gapAfterQr = 18;
+            const unitHeight = 22;
+            const cardHeight = padTop + badgeHeight + gapAfterBadge + (nameLines.length * nameLineHeight) + gapAfterName + qrBoxSize + gapAfterQr + unitHeight + padBottom;
+
+            const outCanvas = document.createElement('canvas');
+            outCanvas.width = cardWidth * scale;
+            outCanvas.height = cardHeight * scale;
+            const ctx = outCanvas.getContext('2d');
+            ctx.scale(scale, scale);
+
+            // Latar putih kartu label
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, cardWidth, cardHeight);
+
+            // Border putus-putus menyerupai tampilan kartu QR di aplikasi
+            ctx.save();
+            drawRoundedRectPath(ctx, 10, 10, cardWidth - 20, cardHeight - 20, 22);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([8, 6]);
+            ctx.stroke();
+            ctx.restore();
+
+            let cursorY = padTop;
+
+            // Badge Kode Barang (contoh: GDD-001)
+            ctx.font = '800 15px Inter, Arial, sans-serif';
+            const badgeTextWidth = ctx.measureText(codeText).width;
+            const badgeWidth = Math.max(110, badgeTextWidth + 36);
+            const badgeX = (cardWidth - badgeWidth) / 2;
+
+            ctx.fillStyle = '#eff6ff';
+            drawRoundedRectPath(ctx, badgeX, cursorY, badgeWidth, badgeHeight, 17);
+            ctx.fill();
+
+            ctx.fillStyle = '#1d4ed8';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(codeText, cardWidth / 2, cursorY + badgeHeight / 2 + 1);
+
+            cursorY += badgeHeight + gapAfterBadge;
+
+            // Nama Barang
+            ctx.fillStyle = '#0f172a';
+            ctx.font = '800 22px Inter, Arial, sans-serif';
+            ctx.textBaseline = 'top';
+            nameLines.forEach((line, idx) => {
+                ctx.fillText(line, cardWidth / 2, cursorY + idx * nameLineHeight);
+            });
+
+            cursorY += (nameLines.length * nameLineHeight) + gapAfterName;
+
+            // Kotak QR Code
+            const qrBoxX = (cardWidth - qrBoxSize) / 2;
+            ctx.fillStyle = '#ffffff';
+            drawRoundedRectPath(ctx, qrBoxX, cursorY, qrBoxSize, qrBoxSize, 16);
+            ctx.fill();
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            const qrDrawSize = qrBoxSize - qrInnerPad * 2;
+            ctx.drawImage(sourceEl, qrBoxX + qrInnerPad, cursorY + qrInnerPad, qrDrawSize, qrDrawSize);
+
+            cursorY += qrBoxSize + gapAfterQr;
+
+            // Satuan Barang
+            ctx.fillStyle = '#64748b';
+            ctx.font = '600 15px Inter, Arial, sans-serif';
+            ctx.textBaseline = 'top';
+            ctx.fillText(unitText, cardWidth / 2, cursorY);
+
+            const dataUrl = outCanvas.toDataURL('image/png');
+            const safeFileName = `${codeText}_${nameText}`
+                .replace(/[^a-zA-Z0-9_-]+/g, '_')
+                .replace(/^_+|_+$/g, '')
+                .slice(0, 60);
+
             const link = document.createElement('a');
-            link.download = `QR-${codeText}.png`;
+            link.download = `QR-${safeFileName || codeText}.png`;
             link.href = dataUrl;
+            document.body.appendChild(link);
             link.click();
-            showToast(`Label QR ${codeText} diunduh.`, 'success');
+            document.body.removeChild(link);
+            showToast(`Label QR ${codeText} (${nameText}) berhasil diunduh.`, 'success');
         }
 
         function openImportModal() {
@@ -2714,65 +2891,88 @@
                 return;
             }
 
+            if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+                showToast('Kamera iPhone/Safari wajib dibuka lewat tautan HTTPS.', 'error');
+                return;
+            }
+
             try {
-                if (!html5QrCode) {
-                    html5QrCode = new Html5Qrcode('qr-reader');
+                if (html5QrCode) {
+                    try { await html5QrCode.clear(); } catch (_) {}
                 }
+                const qrFormats = (typeof Html5QrcodeSupportedFormats !== 'undefined' && Html5QrcodeSupportedFormats.QR_CODE !== undefined)
+                    ? [Html5QrcodeSupportedFormats.QR_CODE]
+                    : undefined;
+                html5QrCode = new Html5Qrcode('qr-reader', {
+                    formatsToSupport: qrFormats,
+                    useBarCodeDetectorIfSupported: true,
+                    verbose: false
+                });
 
                 document.getElementById('scanner-placeholder').classList.add('hidden');
                 document.getElementById('scanner-laser-overlay').classList.remove('hidden');
-                document.getElementById('scanner-status-pill').textContent = 'Kamera Aktif';
-                document.getElementById('scanner-status-pill').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
+                document.getElementById('scanner-status-pill').textContent = 'Membuka Kamera...';
+                document.getElementById('scanner-status-pill').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
 
-                await html5QrCode.start(
-                    { facingMode: 'environment' },
-                    { fps: 10, qrbox: { width: 220, height: 220 } },
-                    (decodedText) => {
-                        const cleaned = String(decodedText || '').trim().toUpperCase();
-                        const now = Date.now();
-                        if (!cleaned) return;
-                        if (cleaned === lastScannedCode && now - lastScanTime < 2000) return;
-
-                        lastScannedCode = cleaned;
-                        lastScanTime = now;
-
-                        const matched = state.items.find(
-                            (i) => String(i.code).toUpperCase() === cleaned || String(i.id).toUpperCase() === cleaned
-                        );
-
-                        if (matched) {
-                            const searchInput = document.getElementById('tx-item-search');
-                            if (searchInput) searchInput.value = '';
-                            populateTxItemSelect(matched.id, '');
-                            updateSelectedItemPreview();
-                            const shiftSelect = document.getElementById('tx-shift');
-                            const qtyInput = document.getElementById('tx-qty');
-                            if (qtyInput && (!qtyInput.value || Number(qtyInput.value) < 1)) {
-                                qtyInput.value = '1';
-                            }
-
-                            const autoStop = document.getElementById('auto-stop-after-scan')?.checked;
-                            if (autoStop) {
-                                stopCameraScanner();
-                            }
-
-                            document.getElementById('tx-selected-preview')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                            if (shiftSelect && !shiftSelect.value) {
-                                shiftSelect.focus();
-                            } else if (qtyInput) {
-                                qtyInput.focus();
-                                qtyInput.select();
-                            }
-
-                            showToast(`QR terdeteksi: ${matched.code} - ${matched.name}. Pilih Shift & Qty.`, 'success');
-                        } else {
-                            showToast(`Kode QR "${cleaned}" tidak terdaftar di stok.`, 'warning');
-                        }
+                const scanConfig = {
+                    fps: isIosDevice() ? 15 : 12,
+                    qrbox: (viewfinderWidth, viewfinderHeight) => {
+                        const minEdge = Math.max(140, Math.min(viewfinderWidth || 260, viewfinderHeight || 260));
+                        const boxSize = Math.floor(minEdge * 0.74);
+                        return { width: boxSize, height: boxSize };
                     },
-                    () => {}
-                );
+                    disableFlip: false
+                };
+
+                const onQrSuccess = (decodedText) => {
+                    handleDecodedQrPayload(decodedText);
+                };
+
+                let started = false;
+                // Pada iPhone/iOS Safari, enumerasi deviceId kamera belakang sering jauh lebih stabil daripada facingMode saja
+                if (isIosDevice() && typeof Html5Qrcode.getCameras === 'function') {
+                    try {
+                        const devices = await Html5Qrcode.getCameras();
+                        if (Array.isArray(devices) && devices.length > 0) {
+                            const backCam = devices.find((d) => /back|rear|belakang|environment|wide/i.test(d.label || ''))
+                                || devices[devices.length - 1];
+                            await html5QrCode.start(backCam.id, scanConfig, onQrSuccess, () => {});
+                            started = true;
+                        }
+                    } catch (_) {
+                        started = false;
+                    }
+                }
+
+                if (!started) {
+                    try {
+                        await html5QrCode.start({ facingMode: 'environment' }, scanConfig, onQrSuccess, () => {});
+                        started = true;
+                    } catch (_) {
+                        await html5QrCode.start({ facingMode: 'user' }, scanConfig, onQrSuccess, () => {});
+                        started = true;
+                    }
+                }
+
+                // Pastikan elemen <video> di iOS Safari memiliki playsinline, muted, dan autoplay agar tidak layar hitam/beku
+                setTimeout(() => {
+                    const videoEl = document.querySelector('#qr-reader video');
+                    if (videoEl) {
+                        videoEl.setAttribute('playsinline', 'true');
+                        videoEl.setAttribute('webkit-playsinline', 'true');
+                        videoEl.setAttribute('muted', 'true');
+                        videoEl.setAttribute('autoplay', 'true');
+                        videoEl.playsInline = true;
+                        videoEl.muted = true;
+                        if (videoEl.paused && typeof videoEl.play === 'function') {
+                            videoEl.play().catch(() => {});
+                        }
+                    }
+                }, 150);
 
                 isScanning = true;
+                document.getElementById('scanner-status-pill').textContent = 'Kamera Aktif';
+                document.getElementById('scanner-status-pill').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
                 document.getElementById('btn-start-camera').disabled = true;
                 document.getElementById('btn-stop-camera').disabled = false;
             } catch (_) {
@@ -2780,7 +2980,94 @@
                 document.getElementById('scanner-laser-overlay').classList.add('hidden');
                 document.getElementById('scanner-status-pill').textContent = 'Gagal Akses Kamera';
                 document.getElementById('scanner-status-pill').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700';
-                showToast('Izinkan akses kamera di browser atau pilih barang manual.', 'warning');
+                showToast('Kamera live diblokir iOS/browser. Gunakan tombol "Scan via Foto Kamera" di bawah atau izinkan kamera di Pengaturan Safari.', 'warning');
+            }
+        }
+
+        function handleDecodedQrPayload(decodedText) {
+            const rawText = String(decodedText || '').trim();
+            if (!rawText) return;
+
+            // Ekstrak kode pola GDD-XXX jika QR berisi URL atau teks tambahan
+            const gddMatch = rawText.toUpperCase().match(/GDD-\d+/);
+            const cleaned = gddMatch ? gddMatch[0] : rawText.toUpperCase();
+
+            const now = Date.now();
+            if (cleaned === lastScannedCode && now - lastScanTime < 2000) return;
+
+            lastScannedCode = cleaned;
+            lastScanTime = now;
+
+            const matched = state.items.find(
+                (i) => String(i.code).toUpperCase() === cleaned || String(i.id).toUpperCase() === cleaned
+            );
+
+            if (matched) {
+                const searchInput = document.getElementById('tx-item-search');
+                if (searchInput) searchInput.value = '';
+                populateTxItemSelect(matched.id, '');
+                updateSelectedItemPreview();
+                const shiftSelect = document.getElementById('tx-shift');
+                const qtyInput = document.getElementById('tx-qty');
+                if (qtyInput && (!qtyInput.value || Number(qtyInput.value) < 1)) {
+                    qtyInput.value = '1';
+                }
+
+                const autoStop = document.getElementById('auto-stop-after-scan')?.checked;
+                if (autoStop) {
+                    stopCameraScanner();
+                }
+
+                document.getElementById('tx-selected-preview')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                if (shiftSelect && !shiftSelect.value) {
+                    shiftSelect.focus();
+                } else if (qtyInput) {
+                    qtyInput.focus();
+                    qtyInput.select();
+                }
+
+                showToast(`QR terdeteksi: ${matched.code} - ${matched.name}. Pilih Shift & Qty.`, 'success');
+            } else {
+                showToast(`Kode QR "${cleaned}" tidak terdaftar di stok.`, 'warning');
+            }
+        }
+
+        function triggerQrPhotoScan() {
+            const input = document.getElementById('qr-image-file-input');
+            if (!input) return;
+            input.value = '';
+            input.click();
+        }
+
+        async function handleQrImageFileScan(event) {
+            const file = event?.target?.files?.[0];
+            if (!file) return;
+
+            if (isScanning) {
+                await stopCameraScanner();
+            }
+
+            if (typeof Html5Qrcode === 'undefined') {
+                showToast('Library pemindai QR belum dimuat.', 'error');
+                return;
+            }
+
+            showToast('Membaca QR dari foto kamera...', 'info');
+            try {
+                const qrFormats = (typeof Html5QrcodeSupportedFormats !== 'undefined' && Html5QrcodeSupportedFormats.QR_CODE !== undefined)
+                    ? [Html5QrcodeSupportedFormats.QR_CODE]
+                    : undefined;
+                const fileScanner = new Html5Qrcode('qr-reader', {
+                    formatsToSupport: qrFormats,
+                    useBarCodeDetectorIfSupported: true,
+                    verbose: false
+                });
+                const decoded = await fileScanner.scanFile(file, false);
+                try { await fileScanner.clear(); } catch (_) {}
+                lastScannedCode = '';
+                handleDecodedQrPayload(decoded);
+            } catch (_) {
+                showToast('QR Code tidak terbaca pada foto. Pastikan fokus jelas dan tidak silau.', 'error');
             }
         }
 
