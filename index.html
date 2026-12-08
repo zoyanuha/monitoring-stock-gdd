@@ -3737,12 +3737,15 @@
                 if (restoredSession) {
                     currentUser = restoredSession;
                     safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
-                    document.getElementById('auth-screen')?.classList.add('hidden');
-                    document.getElementById('app-shell')?.classList.remove('hidden');
-                    updateUserHeader();
-                    applyRolePermissions();
-                    switchTab('stock');
-                    refreshIcons();
+                    if (!enforceIdleExpiration()) {
+                        startIdleWatchdog();
+                        document.getElementById('auth-screen')?.classList.add('hidden');
+                        document.getElementById('app-shell')?.classList.remove('hidden');
+                        updateUserHeader();
+                        applyRolePermissions();
+                        switchTab('stock');
+                        refreshIcons();
+                    }
                 } else {
                     currentUser = null;
                     document.getElementById('app-shell')?.classList.add('hidden');
