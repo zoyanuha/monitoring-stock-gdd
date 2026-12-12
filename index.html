@@ -509,6 +509,10 @@
             object-fit: cover;
             border-radius: 1rem;
         }
+        #bulk-qr-modal .bulk-qr-card {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
         @media print {
             @page {
                 size: auto;
@@ -531,6 +535,8 @@
             #edit-account-modal,
             #confirm-delete-modal,
             #install-guide-modal,
+            #bulk-qr-modal,
+            #archive-modal,
             .no-print {
                 display: none !important;
             }
@@ -568,6 +574,31 @@
                 break-inside: avoid !important;
                 page-break-inside: avoid !important;
             }
+        }
+        body.printing-bulk-qr #qr-modal,
+        body.printing-bulk-qr #app-shell,
+        body.printing-bulk-qr #auth-screen,
+        body.printing-bulk-qr #toast-container {
+            display: none !important;
+        }
+        body.printing-bulk-qr #bulk-qr-modal {
+            display: block !important;
+            position: static !important;
+            inset: auto !important;
+            background: #ffffff !important;
+            padding: 0 !important;
+        }
+        body.printing-bulk-qr #bulk-qr-modal > div {
+            box-shadow: none !important;
+            border: none !important;
+            max-width: 100% !important;
+            width: 100% !important;
+            padding: 0 !important;
+        }
+        body.printing-bulk-qr #bulk-qr-print-grid {
+            display: grid !important;
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 10px !important;
         }
     </style>
 </head>
@@ -751,8 +782,18 @@
                             <span>Filter Menipis</span>
                         </button>
 
-                        <button type="button" id="btn-open-import" onclick="openImportModal()" class="key-admin-only inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+                        <button type="button" onclick="openBulkQrModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 text-slate-700 transition">
+                            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                            <span>Cetak Banyak QR</span>
+                        </button>
+
+                        <button type="button" onclick="exportCurrentStockToExcel()" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-sm transition">
                             <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                            <span>Export Stok</span>
+                        </button>
+
+                        <button type="button" id="btn-open-import" onclick="openImportModal()" class="key-admin-only inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+                            <i data-lucide="file-up" class="w-3.5 h-3.5"></i>
                             <span>Import Excel</span>
                         </button>
 
@@ -765,6 +806,29 @@
 
                 <!-- Stock List Container -->
                 <div id="stock-list-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+                <!-- Backup / Restore JSON & Pembersihan Arsip (Khusus Key Admin) -->
+                <div id="stock-maintenance-panel" class="key-admin-only bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-900">Cadangkan, Pulihkan &amp; Arsip Data (Khusus Key Admin)</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Simpan seluruh database ke file JSON, pulihkan cadangan, atau bersihkan riwayat lama untuk menghemat kuota cloud.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="exportDatabaseBackupJson()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 transition">
+                            <i data-lucide="database-backup" class="w-3.5 h-3.5"></i>
+                            <span>Backup JSON</span>
+                        </button>
+                        <button type="button" onclick="triggerRestoreDatabaseJson()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition">
+                            <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                            <span>Restore JSON</span>
+                        </button>
+                        <input type="file" id="restore-json-file-input" accept=".json,application/json" onchange="handleRestoreDatabaseJson(event)" class="hidden">
+                        <button type="button" onclick="openArchiveModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition">
+                            <i data-lucide="archive-x" class="w-3.5 h-3.5"></i>
+                            <span>Bersihkan Riwayat Lama</span>
+                        </button>
+                    </div>
+                </div>
             </section>
 
             <!-- =============================================================== -->
@@ -792,7 +856,7 @@
                                     <i data-lucide="camera" class="w-7 h-7"></i>
                                 </div>
                                 <p class="text-sm font-bold text-slate-200">Kamera belum dijalankan</p>
-                                <p class="text-xs text-slate-400 max-w-xs mx-auto">Klik "Mulai Kamera" atau pilih barang secara manual di panel transaksi sebelah kanan.</p>
+                                <p class="text-xs text-slate-400 max-w-xs mx-auto">Klik "Mulai Kamera", gunakan "Scan via Foto Kamera", atau pilih barang secara manual di sebelah kanan.</p>
                             </div>
 
                             <div id="scanner-laser-overlay" class="hidden absolute inset-6 border-2 border-blue-400/50 rounded-2xl pointer-events-none">
@@ -801,14 +865,19 @@
                         </div>
 
                         <div class="flex flex-wrap items-center gap-2.5">
-                            <button type="button" id="btn-start-camera" onclick="startCameraScanner()" class="flex-1 min-w-[140px] py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
+                            <button type="button" id="btn-start-camera" onclick="startCameraScanner()" class="flex-1 min-w-[130px] py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
                                 <i data-lucide="video" class="w-4 h-4"></i>
                                 <span>Mulai Kamera</span>
                             </button>
-                            <button type="button" id="btn-stop-camera" onclick="stopCameraScanner()" disabled class="flex-1 min-w-[140px] py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
+                            <button type="button" id="btn-stop-camera" onclick="stopCameraScanner()" disabled class="flex-1 min-w-[130px] py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
                                 <i data-lucide="video-off" class="w-4 h-4"></i>
                                 <span>Matikan Kamera</span>
                             </button>
+                            <button type="button" id="btn-photo-qr-scan" onclick="triggerQrPhotoScan()" class="w-full sm:w-auto py-3 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition" title="Ambil foto atau pilih gambar QR Code (cadangan iOS/Safari)">
+                                <i data-lucide="image-plus" class="w-4 h-4"></i>
+                                <span>Scan via Foto Kamera</span>
+                            </button>
+                            <input type="file" id="qr-image-file-input" accept="image/*" capture="environment" onchange="handleQrImageFileScan(event)" class="hidden">
                         </div>
                         <label class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs cursor-pointer select-none">
                             <div>
@@ -819,21 +888,25 @@
                         </label>
                     </div>
 
-                    <!-- Transaction Form Column -->
+                    <!-- Transaction & Stock Opname Form Column -->
                     <div class="lg:col-span-6 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm space-y-5">
                         <div>
-                            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Form Transaksi Stok</h2>
-                            <p class="text-xs text-slate-500">Catat barang masuk (IN) atau barang keluar (OUT)</p>
+                            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Form Transaksi &amp; Stock Opname</h2>
+                            <p class="text-xs text-slate-500">Catat barang masuk (IN), keluar (OUT), atau penyesuaian hitung fisik (OPNAME)</p>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200/70">
-                            <button type="button" id="btn-mode-in" onclick="setTxMode('IN')" class="py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-2 transition">
-                                <i data-lucide="arrow-down-left" class="w-4 h-4"></i>
-                                <span>Barang Masuk (IN)</span>
+                        <div class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200/70">
+                            <button type="button" id="btn-mode-in" onclick="setTxMode('IN')" class="py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-1.5 transition">
+                                <i data-lucide="arrow-down-left" class="w-4 h-4 shrink-0"></i>
+                                <span>Masuk (IN)</span>
                             </button>
-                            <button type="button" id="btn-mode-out" onclick="setTxMode('OUT')" class="py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition">
-                                <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
-                                <span>Barang Keluar (OUT)</span>
+                            <button type="button" id="btn-mode-out" onclick="setTxMode('OUT')" class="py-3 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition">
+                                <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
+                                <span>Keluar (OUT)</span>
+                            </button>
+                            <button type="button" id="btn-mode-opname" onclick="setTxMode('OPNAME')" class="py-3 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition">
+                                <i data-lucide="clipboard-check" class="w-4 h-4 shrink-0"></i>
+                                <span>Opname</span>
                             </button>
                         </div>
 
@@ -853,9 +926,17 @@
                                     <p id="preview-item-meta" class="text-xs text-slate-500">Kode: - • Min. stok: -</p>
                                 </div>
                                 <div class="text-right">
-                                    <span class="block text-[10px] font-bold uppercase text-slate-400">Stok Saat Ini</span>
+                                    <span class="block text-[10px] font-bold uppercase text-slate-400">Stok Sistem</span>
                                     <span id="preview-item-stock" class="text-lg font-extrabold text-blue-600">0</span>
                                 </div>
+                            </div>
+
+                            <div id="opname-variance-box" class="hidden p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-xs">
+                                <div>
+                                    <span class="font-bold text-amber-900 block">Selisih Hitung Fisik (Variance)</span>
+                                    <span id="opname-variance-detail" class="text-[11px] text-amber-800">Stok sistem akan disesuaikan menjadi jumlah fisik</span>
+                                </div>
+                                <span id="opname-variance-badge" class="px-3 py-1 rounded-full font-extrabold bg-white text-amber-900 border border-amber-300">0</span>
                             </div>
 
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -869,12 +950,12 @@
                                     </select>
                                 </div>
                                 <div>
-                                    <label for="tx-qty" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Jumlah (Qty) <span class="text-rose-600">*</span></label>
-                                    <input type="number" id="tx-qty" min="1" step="1" value="1" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm font-bold transition">
+                                    <label id="tx-qty-label" for="tx-qty" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Jumlah (Qty) <span class="text-rose-600">*</span></label>
+                                    <input type="number" id="tx-qty" min="1" step="1" value="1" oninput="updateSelectedItemPreview()" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm font-bold transition">
                                 </div>
                                 <div>
                                     <label for="tx-note" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Keterangan / Catatan</label>
-                                    <input type="text" id="tx-note" placeholder="Contoh: Restock vendor / Permintaan lini A" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm transition">
+                                    <input type="text" id="tx-note" placeholder="Contoh: Restock vendor / Opname bulanan" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm transition">
                                 </div>
                             </div>
 
@@ -894,8 +975,8 @@
                 <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-4">
                     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                         <div>
-                            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Riwayat Transaksi Stok</h2>
-                            <p class="text-xs text-slate-500">Log mutasi barang masuk dan keluar Gedung D (dari transaksi awal di atas)</p>
+                            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Riwayat Transaksi &amp; Kartu Stok</h2>
+                            <p class="text-xs text-slate-500">Log mutasi barang masuk, keluar, dan stock opname Gedung D</p>
                         </div>
 
                         <div class="flex flex-wrap items-center gap-2">
@@ -910,18 +991,36 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
-                        <div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
+                        <div class="lg:col-span-2">
                             <label class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Pencarian</label>
-                            <input type="text" id="history-search-input" oninput="renderHistoryList()" placeholder="Kode, nama barang, atau user..." class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm outline-none">
+                            <input type="text" id="history-search-input" oninput="renderHistoryList()" placeholder="Kode, nama barang, atau catatan..." class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm outline-none">
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Kartu Stok Barang</label>
+                            <select id="history-item-filter" onchange="renderHistoryList()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm font-semibold outline-none">
+                                <option value="ALL">Semua Barang</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Filter Shift</label>
+                            <select id="history-shift-filter" onchange="renderHistoryList()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm font-semibold outline-none">
+                                <option value="ALL">Semua Shift</option>
+                                <option value="Shift 1">Shift 1</option>
+                                <option value="Shift 2">Shift 2</option>
+                                <option value="Shift 3">Shift 3</option>
+                            </select>
                         </div>
 
                         <div>
                             <label class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Jenis Transaksi</label>
                             <select id="history-type-filter" onchange="renderHistoryList()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm font-semibold outline-none">
-                                <option value="ALL">Semua Jenis (IN &amp; OUT)</option>
-                                <option value="IN">Barang Masuk (IN)</option>
-                                <option value="OUT">Barang Keluar (OUT)</option>
+                                <option value="ALL">Semua Jenis</option>
+                                <option value="IN">Masuk (IN)</option>
+                                <option value="OUT">Keluar (OUT)</option>
+                                <option value="OPNAME">Stock Opname</option>
                             </select>
                         </div>
 
@@ -935,11 +1034,13 @@
                             </select>
                         </div>
 
-                        <div id="history-custom-date-wrapper" class="hidden">
+                        <div id="history-custom-date-wrapper" class="hidden sm:col-span-2 lg:col-span-2">
                             <label class="block text-[11px] font-bold uppercase text-slate-400 mb-1">Pilih Tanggal</label>
                             <input type="date" id="history-custom-date" onchange="renderHistoryList()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm outline-none">
                         </div>
                     </div>
+
+                    <div id="history-item-card-summary" class="hidden p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200/80 flex flex-wrap items-center justify-between gap-3 text-xs"></div>
                 </div>
 
                 <div id="history-list-container" class="space-y-3"></div>
@@ -966,312 +1067,69 @@
     </div>
 
     <!-- ===================================================================== -->
-    <!-- MODAL 1: TAMBAH / EDIT BARANG                                         -->
+    <!-- MODAL 8: CETAK BANYAK LABEL QR SEKALIGUS                              -->
     <!-- ===================================================================== -->
-    <div id="item-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5">
-            <div class="flex items-center justify-between">
-                <h3 id="item-modal-title" class="text-lg font-extrabold text-slate-900">Tambah Barang Baru</h3>
-                <button type="button" onclick="closeItemModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+    <div id="bulk-qr-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-slate-100 space-y-5 my-auto max-h-[90vh] flex flex-col">
+            <div class="flex items-center justify-between gap-3 no-print">
+                <div>
+                    <h3 class="text-lg font-extrabold text-slate-900">Cetak Banyak Label QR Sekaligus</h3>
+                    <p class="text-xs text-slate-500">Pilih barang yang ingin dicetak dalam satu lembar stiker/A4</p>
+                </div>
+                <button type="button" onclick="closeBulkQrModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
 
-            <form id="item-form" onsubmit="handleItemFormSubmit(event)" class="space-y-4">
-                <input type="hidden" id="item-edit-id">
-
-                <div>
-                    <label for="item-code" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Kode Barang / Kode Produk <span class="text-rose-600">*</span></label>
-                    <input type="text" id="item-code" required maxlength="32" placeholder="Contoh: GDD-001 atau SKU-ABC" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 text-slate-900 outline-none text-sm font-bold uppercase transition">
-                    <p class="text-[11px] text-slate-500 mt-1">Isi kode produk secara manual (custom). Akan otomatis diubah ke huruf kapital.</p>
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 no-print">
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="setBulkQrSelection(true)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Pilih Semua</button>
+                    <button type="button" onclick="setBulkQrSelection(false)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batalkan Semua</button>
+                    <span id="bulk-qr-selected-count" class="text-xs font-bold text-blue-700 ml-1">0 dipilih</span>
                 </div>
-
-                <div>
-                    <label for="item-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Nama Barang</label>
-                    <input type="text" id="item-name" required placeholder="Contoh: Sarung Tangan Latex" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-medium">
-                </div>
-
-                <div class="grid grid-cols-2 gap-3">
-                    <div>
-                        <label for="item-unit" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Satuan</label>
-                        <input type="text" id="item-unit" required placeholder="box, pcs, roll" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-medium">
-                    </div>
-
-                    <div>
-                        <label for="item-min-stock" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Minimum Stok</label>
-                        <input type="number" id="item-min-stock" min="0" step="1" value="5" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-bold">
-                    </div>
-                </div>
-
-                <div class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" onclick="closeItemModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
-                    <button type="submit" id="item-submit-btn" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow transition">Simpan Barang</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- MODAL 2: QR LABEL BARANG                                              -->
-    <!-- ===================================================================== -->
-    <div id="qr-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 space-y-5">
-            <div class="flex items-center justify-between no-print">
-                <h3 class="text-base font-extrabold text-slate-900">Label QR Barang Gd.D</h3>
-                <button type="button" onclick="closeQrModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
-            </div>
-
-            <div id="qr-print-area" class="rounded-2xl border-2 border-dashed border-slate-200 bg-white p-5 flex flex-col items-center text-center space-y-3">
-                <span id="qr-label-code" class="px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-extrabold tracking-wider">GDD-001</span>
-                <h4 id="qr-label-name" class="text-base font-extrabold text-slate-900 leading-snug">Nama Barang</h4>
-                <div id="qr-code-canvas" class="p-3 bg-white rounded-xl border border-slate-100 flex items-center justify-center min-h-[196px] min-w-[196px]"></div>
-                <p id="qr-label-unit" class="text-xs font-semibold text-slate-500">Satuan: pcs</p>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2.5 no-print">
-                <button type="button" onclick="downloadQrLabelImage()" class="py-2.5 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
-                    <i data-lucide="download" class="w-4 h-4"></i>
-                    <span>Unduh QR</span>
-                </button>
-                <button type="button" onclick="window.print()" class="py-2.5 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                <button type="button" onclick="printBulkQrLabels()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white shadow transition">
                     <i data-lucide="printer" class="w-4 h-4"></i>
-                    <span>Cetak Label</span>
+                    <span>Cetak Label Terpilih</span>
                 </button>
             </div>
+
+            <div id="bulk-qr-print-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 overflow-y-auto pr-1 flex-1"></div>
         </div>
     </div>
 
     <!-- ===================================================================== -->
-    <!-- MODAL 3: IMPORT EXCEL                                                 -->
+    <!-- MODAL 9: BERSIHKAN RIWAYAT LAMA (ARSIP)                               -->
     <!-- ===================================================================== -->
-    <div id="import-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-5">
-            <div class="flex items-center justify-between">
-                <div>
-                    <h3 class="text-lg font-extrabold text-slate-900">Import Data Stok dari Excel</h3>
-                    <p class="text-xs text-slate-500">Format kolom: <span class="font-bold">Kode, Nama, Satuan, Stok, MinStok</span></p>
-                </div>
-                <button type="button" onclick="closeImportModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
-            </div>
-
-            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-bold text-slate-700">Butuh contoh file Excel?</span>
-                    <button type="button" onclick="downloadExcelTemplate()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-blue-50 text-blue-600 border border-blue-200 transition">
-                        <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
-                        <span>Unduh Template</span>
-                    </button>
-                </div>
-
-                <div>
-                    <label for="excel-import-mode" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Mode Import Data</label>
-                    <select id="excel-import-mode" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white focus:border-blue-600 outline-none text-xs sm:text-sm font-bold text-slate-800">
-                        <option value="REPLACE">Ganti Semua Data Stok dengan Isi Excel (Sesuai File Excel)</option>
-                        <option value="MERGE">Gabung / Update ke Data Lama (Pertahankan Item Lama)</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label for="excel-file-input" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Pilih File (.xlsx / .xls / .csv)</label>
-                    <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
-                </div>
-            </div>
-
-            <div class="flex items-center justify-end gap-2">
-                <button type="button" onclick="closeImportModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
-                <button type="button" id="btn-process-import" onclick="processExcelImport()" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow flex items-center gap-1.5 transition">
-                    <i data-lucide="upload" class="w-4 h-4"></i>
-                    <span>Proses Import</span>
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- MODAL 4: TAMBAH AKUN ADMIN                                            -->
-    <!-- ===================================================================== -->
-    <div id="account-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div id="archive-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5">
             <div class="flex items-center justify-between">
-                <h3 class="text-lg font-extrabold text-slate-900">Tambah Akun Pengguna</h3>
-                <button type="button" onclick="closeAccountModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                <div>
+                    <h3 class="text-lg font-extrabold text-slate-900">Bersihkan Riwayat Lama</h3>
+                    <p class="text-xs text-slate-500">Hapus riwayat transaksi lama agar kuota cloud tetap ringan</p>
+                </div>
+                <button type="button" onclick="closeArchiveModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
 
-            <form id="account-form" onsubmit="handleAddAccount(event)" class="space-y-4">
-                <div>
-                    <label for="acc-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Nama Lengkap</label>
-                    <input type="text" id="acc-name" required placeholder="Contoh: Budi Santoso" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-medium">
-                </div>
-
-                <div>
-                    <label for="acc-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Email Akun</label>
-                    <input type="email" id="acc-email" required placeholder="budi@gdd.local" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-medium">
-                </div>
-
-                <div>
-                    <label for="acc-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Password</label>
-                    <div class="relative flex items-center">
-                        <input type="password" id="acc-password" required minlength="6" placeholder="Minimal 6 karakter" class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-medium">
-                        <button type="button" id="toggle-acc-password-btn" onclick="togglePasswordVisibility('acc-password', 'toggle-acc-password-btn')" class="absolute right-3 p-1 rounded-lg text-slate-500 hover:text-slate-800">
-                            <span data-eye-icon="open">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
-                            </span>
-                            <span data-eye-icon="closed" class="hidden">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>
-                            </span>
-                        </button>
-                    </div>
-                </div>
-
-                <div>
-                    <label for="acc-role" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Role / Hak Akses</label>
-                    <select id="acc-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-semibold">
-                        <option value="ADMIN">ADMIN (Scan, Transaksi, Riwayat)</option>
-                        <option value="KEY_ADMIN">KEY_ADMIN (Akses Penuh + Master Data &amp; Akun)</option>
-                    </select>
-                </div>
-
-                <div class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" onclick="closeAccountModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
-                    <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow transition">Simpan Akun</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- MODAL 5: EDIT AKUN ADMIN                                              -->
-    <!-- ===================================================================== -->
-    <div id="edit-account-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5">
-            <div class="flex items-center justify-between">
-                <h3 class="text-lg font-extrabold text-slate-900">Edit Akun Pengguna</h3>
-                <button type="button" onclick="closeEditAccountModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
+            <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+                <p class="font-bold">Disarankan melakukan "Backup JSON" atau "Export Excel" terlebih dahulu sebelum membersihkan riwayat lama.</p>
+                <p>Jumlah riwayat saat ini: <strong id="archive-current-tx-count">0</strong> catatan.</p>
             </div>
 
-            <form id="edit-account-form" onsubmit="handleSaveEditedAccount(event)" class="space-y-4">
-                <input type="hidden" id="edit-acc-id">
-
-                <div>
-                    <label for="edit-acc-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Nama Lengkap</label>
-                    <input type="text" id="edit-acc-name" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-medium">
-                </div>
-
-                <div>
-                    <label for="edit-acc-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Email Akun</label>
-                    <input type="email" id="edit-acc-email" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-medium">
-                </div>
-
-                <div>
-                    <label for="edit-acc-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Password</label>
-                    <div class="relative flex items-center">
-                        <input type="password" id="edit-acc-password" required minlength="6" class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-medium">
-                        <button type="button" id="toggle-edit-acc-password-btn" onclick="togglePasswordVisibility('edit-acc-password', 'toggle-edit-acc-password-btn')" class="absolute right-3 p-1 rounded-lg text-slate-500 hover:text-slate-800">
-                            <span data-eye-icon="open">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
-                            </span>
-                            <span data-eye-icon="closed" class="hidden">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>
-                            </span>
-                        </button>
-                    </div>
-                </div>
-
-                <div>
-                    <label for="edit-acc-role" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Role / Hak Akses</label>
-                    <select id="edit-acc-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none text-sm font-semibold">
-                        <option value="ADMIN">ADMIN</option>
-                        <option value="KEY_ADMIN">KEY_ADMIN</option>
-                    </select>
-                </div>
-
-                <div class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" onclick="closeEditAccountModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
-                    <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow transition">Simpan Perubahan</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- MODAL 6: KONFIRMASI YES / NO                                          -->
-    <!-- ===================================================================== -->
-    <div id="confirm-delete-modal" class="hidden fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 space-y-5">
-            <div class="flex items-start gap-3.5">
-                <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                    <i data-lucide="help-circle" class="w-6 h-6"></i>
-                </div>
-                <div>
-                    <h3 id="confirm-delete-title" class="text-base font-extrabold text-slate-900">Konfirmasi</h3>
-                    <p id="confirm-delete-message" class="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">Apakah Anda yakin ingin melanjutkan tindakan ini?</p>
-                </div>
+            <div>
+                <label for="archive-age-select" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Hapus Riwayat Lebih Lama Dari</label>
+                <select id="archive-age-select" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm font-bold text-slate-800 outline-none">
+                    <option value="30">Lebih dari 30 Hari</option>
+                    <option value="90" selected>Lebih dari 90 Hari (3 Bulan)</option>
+                    <option value="180">Lebih dari 180 Hari (6 Bulan)</option>
+                    <option value="ALL">Seluruh Riwayat Transaksi</option>
+                </select>
             </div>
 
-            <div class="grid grid-cols-2 gap-2.5 pt-1">
-                <button type="button" onclick="closeYesNoConfirmModal()" class="py-2.5 px-4 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">No</button>
-                <button type="button" onclick="executeYesNoConfirm()" class="py-2.5 px-4 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow transition">Yes</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- MODAL 7: PANDUAN INSTAL APLIKASI                                      -->
-    <!-- ===================================================================== -->
-    <div id="install-guide-modal" class="hidden fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
-            <div class="flex items-center justify-between gap-3">
-                <div class="flex items-center gap-3">
-                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-slate-900 flex items-center justify-center shadow-md shrink-0">
-                        <svg class="w-6 h-6" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <path d="M40 60V46a10 10 0 0 1 10-10h14M116 36h14a10 10 0 0 1 10 10v14M40 120v14a10 10 0 0 0 10 10h14M116 144h14a10 10 0 0 0 10-10v-14" stroke="#fff" stroke-opacity="0.9" stroke-width="10" stroke-linecap="round"/>
-                            <polygon points="90,54 126,74 90,94 54,74" fill="#ffffff"/>
-                            <polygon points="54,82 90,102 90,136 54,116" fill="#7dd3fc"/>
-                            <polygon points="126,82 90,102 90,136 126,116" fill="#3b82f6"/>
-                        </svg>
-                    </div>
-                    <div>
-                        <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Pasang Stock Gd.D</h3>
-                        <p class="text-[11px] font-semibold text-emerald-600">Super ringan (&lt; 50 KB) • Hemat RAM &amp; Memori</p>
-                    </div>
-                </div>
-                <button type="button" onclick="closeInstallGuideModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
-            </div>
-
-            <div id="install-device-status" class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium hidden"></div>
-
-            <button type="button" id="btn-direct-native-install" onclick="triggerNativePromptNow()" class="hidden w-full py-3 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2 transition">
-                <i data-lucide="download" class="w-4 h-4"></i>
-                <span>Pasang Otomatis ke Layar Utama Sekarang</span>
-            </button>
-
-            <div class="space-y-2.5 text-xs sm:text-sm text-slate-600">
-                <div id="guide-card-android" class="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-100 space-y-1">
-                    <p class="font-extrabold text-blue-900">1. Android (Chrome / Edge)</p>
-                    <p>Ketuk ikon <span class="font-bold">⋮</span> di pojok kanan atas browser, lalu pilih <span class="font-bold">"Tambahkan ke layar utama"</span> atau <span class="font-bold">"Instal aplikasi"</span>.</p>
-                </div>
-                <div id="guide-card-ios" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-                    <p class="font-extrabold text-slate-900">2. iPhone / iPad (Safari)</p>
-                    <p>Pastikan dibuka di <span class="font-bold">Safari</span>, ketuk tombol <span class="font-bold">Bagikan (Share)</span> di bawah layar, lalu pilih <span class="font-bold">"Tambah ke Layar Utama"</span>.</p>
-                </div>
-            </div>
-
-            <div class="flex items-center justify-between gap-2 pt-1">
-                <button type="button" onclick="copyAppLinkForBrowser()" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
-                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
-                    <span>Salin Link</span>
-                </button>
-                <button type="button" onclick="closeInstallGuideModal()" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition">Tutup</button>
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <button type="button" onclick="closeArchiveModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
+                <button type="button" onclick="executeArchiveCleanup()" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow transition">Bersihkan Sekarang</button>
             </div>
         </div>
     </div>
@@ -2099,6 +1957,7 @@
                 }
                 updateTxModeButtons();
             } else if (currentTab === 'history') {
+                populateHistoryItemFilter();
                 renderHistoryList();
             } else if (currentTab === 'accounts') {
                 renderAccountList();
@@ -2766,28 +2625,47 @@
         }
 
         function setTxMode(mode) {
-            txMode = mode === 'OUT' ? 'OUT' : 'IN';
+            if (mode === 'OUT') txMode = 'OUT';
+            else if (mode === 'OPNAME') txMode = 'OPNAME';
+            else txMode = 'IN';
             updateTxModeButtons();
+            updateSelectedItemPreview();
         }
 
         function updateTxModeButtons() {
             const btnIn = document.getElementById('btn-mode-in');
             const btnOut = document.getElementById('btn-mode-out');
+            const btnOpname = document.getElementById('btn-mode-opname');
             const submitBtn = document.getElementById('btn-submit-tx');
+            const qtyLabel = document.getElementById('tx-qty-label');
+            const varianceBox = document.getElementById('opname-variance-box');
+
+            const inactiveClass = 'py-3 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition';
+            if (btnIn) btnIn.className = inactiveClass;
+            if (btnOut) btnOut.className = inactiveClass;
+            if (btnOpname) btnOpname.className = inactiveClass;
+            if (varianceBox) varianceBox.classList.toggle('hidden', txMode !== 'OPNAME');
 
             if (txMode === 'IN') {
-                btnIn.className = 'py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-2 transition';
-                btnOut.className = 'py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition';
+                if (btnIn) btnIn.className = 'py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-1.5 transition';
+                if (qtyLabel) qtyLabel.innerHTML = 'Jumlah Masuk (Qty) <span class="text-rose-600">*</span>';
                 if (submitBtn) {
                     submitBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition';
                     submitBtn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Masuk</span>';
                 }
-            } else {
-                btnOut.className = 'py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-rose-600 text-white shadow flex items-center justify-center gap-2 transition';
-                btnIn.className = 'py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 transition';
+            } else if (txMode === 'OUT') {
+                if (btnOut) btnOut.className = 'py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-rose-600 text-white shadow flex items-center justify-center gap-1.5 transition';
+                if (qtyLabel) qtyLabel.innerHTML = 'Jumlah Keluar (Qty) <span class="text-rose-600">*</span>';
                 if (submitBtn) {
                     submitBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 transition';
                     submitBtn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Keluar</span>';
+                }
+            } else {
+                if (btnOpname) btnOpname.className = 'py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-amber-600 text-white shadow flex items-center justify-center gap-1.5 transition';
+                if (qtyLabel) qtyLabel.innerHTML = 'Stok Fisik Terhitung <span class="text-rose-600">*</span>';
+                if (submitBtn) {
+                    submitBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm shadow-lg shadow-amber-600/20 flex items-center justify-center gap-2 transition';
+                    submitBtn.innerHTML = '<i data-lucide="clipboard-check" class="w-4 h-4"></i><span>Simpan Penyesuaian Stock Opname</span>';
                 }
             }
             refreshIcons();
@@ -2853,10 +2731,16 @@
         function updateSelectedItemPreview() {
             const select = document.getElementById('tx-item-select');
             const selectedVal = select ? select.value : '';
+            const varianceBadge = document.getElementById('opname-variance-badge');
+            const varianceDetail = document.getElementById('opname-variance-detail');
+            const qtyInput = document.getElementById('tx-qty');
+            const physicalQty = Math.max(0, parseInt(qtyInput?.value, 10) || 0);
+
             if (!selectedVal) {
                 document.getElementById('preview-item-name').textContent = 'Belum ada barang dipilih';
                 document.getElementById('preview-item-meta').textContent = 'Scan QR atau pilih produk pada dropdown di atas';
                 document.getElementById('preview-item-stock').textContent = '-';
+                if (varianceBadge) varianceBadge.textContent = '0';
                 return;
             }
 
@@ -2865,12 +2749,21 @@
                 document.getElementById('preview-item-name').textContent = '-';
                 document.getElementById('preview-item-meta').textContent = 'Kode: - • Min. stok: -';
                 document.getElementById('preview-item-stock').textContent = '0';
+                if (varianceBadge) varianceBadge.textContent = '0';
                 return;
             }
 
+            const currentStock = Number(item.stock) || 0;
             document.getElementById('preview-item-name').textContent = item.name;
             document.getElementById('preview-item-meta').textContent = `Kode: ${item.code} • Satuan: ${item.unit} • Min. stok: ${Number(item.minStock) || 0}`;
-            document.getElementById('preview-item-stock').textContent = String(Number(item.stock) || 0);
+            document.getElementById('preview-item-stock').textContent = String(currentStock);
+
+            if (txMode === 'OPNAME' && varianceBadge && varianceDetail) {
+                const diff = physicalQty - currentStock;
+                const prefix = diff > 0 ? '+' : '';
+                varianceBadge.textContent = `${prefix}${diff} ${item.unit}`;
+                varianceDetail.textContent = `Sistem: ${currentStock} ${item.unit} → Fisik: ${physicalQty} ${item.unit}`;
+            }
         }
 
         function handleTxSubmit(event) {
@@ -2879,7 +2772,8 @@
 
             const itemId = document.getElementById('tx-item-select').value;
             const shift = sanitizeCleanText(document.getElementById('tx-shift').value, 24);
-            const qty = Math.max(1, parseInt(document.getElementById('tx-qty').value, 10) || 0);
+            const rawQty = parseInt(document.getElementById('tx-qty').value, 10);
+            const qty = txMode === 'OPNAME' ? Math.max(0, rawQty || 0) : Math.max(1, rawQty || 0);
             const note = sanitizeCleanText(document.getElementById('tx-note').value, 180);
 
             if (!itemId) {
@@ -2890,8 +2784,12 @@
                 showToast('Pilih shift terlebih dahulu.', 'warning');
                 return;
             }
-            if (qty < 1) {
+            if (txMode !== 'OPNAME' && qty < 1) {
                 showToast('Jumlah (Qty) minimal 1.', 'warning');
+                return;
+            }
+            if (txMode === 'OPNAME' && (Number.isNaN(rawQty) || rawQty < 0)) {
+                showToast('Masukkan jumlah stok fisik minimal 0.', 'warning');
                 return;
             }
 
@@ -2909,10 +2807,19 @@
                 return;
             }
 
-            const modeLabel = txMode === 'IN' ? 'Barang Masuk (IN)' : 'Barang Keluar (OUT)';
+            const modeLabel = txMode === 'IN'
+                ? 'Barang Masuk (IN)'
+                : txMode === 'OUT'
+                    ? 'Barang Keluar (OUT)'
+                    : 'Stock Opname (OPNAME)';
+            const diff = qty - stockBefore;
+            const confirmMsg = txMode === 'OPNAME'
+                ? `Sesuaikan stok sistem ${item.code} - ${item.name} dari ${stockBefore} menjadi ${qty} ${item.unit} (selisih ${diff > 0 ? '+' : ''}${diff}) pada ${shift}?`
+                : `Simpan transaksi ${modeLabel} untuk ${item.code} - ${item.name} sebanyak ${qty} ${item.unit} (${shift})?`;
+
             openYesNoConfirmModal(
                 `Konfirmasi ${modeLabel}`,
-                `Simpan transaksi ${modeLabel} untuk ${item.code} - ${item.name} sebanyak ${qty} ${item.unit} (${shift})?`,
+                confirmMsg,
                 () => {
                     const currentIdx = state.items.findIndex((i) => i.id === itemId);
                     if (currentIdx === -1) {
@@ -2928,7 +2835,12 @@
                     }
 
                     const nowTs = Date.now();
-                    const stockAfter = txMode === 'IN' ? activeStockBefore + qty : activeStockBefore - qty;
+                    const stockAfter = txMode === 'IN'
+                        ? activeStockBefore + qty
+                        : txMode === 'OUT'
+                            ? activeStockBefore - qty
+                            : qty;
+                    const recordedQty = txMode === 'OPNAME' ? (qty - activeStockBefore) : qty;
                     state.items[currentIdx] = { ...activeItem, stock: stockAfter, updatedAt: nowTs };
 
                     const txRecord = {
@@ -2939,10 +2851,13 @@
                         unit: activeItem.unit,
                         shift,
                         type: txMode,
-                        qty,
+                        qty: recordedQty,
+                        physicalStock: txMode === 'OPNAME' ? qty : undefined,
                         stockBefore: activeStockBefore,
                         stockAfter,
-                        note,
+                        note: txMode === 'OPNAME'
+                            ? (note ? `${note} (Fisik: ${qty} ${activeItem.unit})` : `Opname fisik: ${qty} ${activeItem.unit}`)
+                            : note,
                         userName: formatRoleLabel(currentUser.role || currentUser.name),
                         userRole: currentUser.role,
                         timestamp: nowTs
@@ -2962,7 +2877,9 @@
                     renderStockSummary();
 
                     showToast(
-                        `Transaksi ${txMode} ${qty} ${activeItem.unit} (${activeItem.code}) tersimpan. Stok: ${stockAfter}.`,
+                        txMode === 'OPNAME'
+                            ? `Stock opname ${activeItem.code} tersimpan. Stok kini ${stockAfter} ${activeItem.unit}.`
+                            : `Transaksi ${txMode} ${qty} ${activeItem.unit} (${activeItem.code}) tersimpan. Stok: ${stockAfter}.`,
                         'success'
                     );
                 }
@@ -3267,8 +3184,23 @@
             document.getElementById('history-custom-date-wrapper').classList.toggle('hidden', rangeVal !== 'CUSTOM');
         }
 
+        function populateHistoryItemFilter() {
+            const select = document.getElementById('history-item-filter');
+            if (!select) return;
+            const prev = select.value || 'ALL';
+            const options = ['<option value="ALL">Semua Barang</option>'].concat(
+                state.items.map((item) =>
+                    `<option value="${escapeHtml(item.code)}">${escapeHtml(item.code)} - ${escapeHtml(item.name)}</option>`
+                )
+            );
+            select.innerHTML = options.join('');
+            select.value = Array.from(select.options).some((o) => o.value === prev) ? prev : 'ALL';
+        }
+
         function getFilteredTransactions() {
             const query = (document.getElementById('history-search-input')?.value || '').trim().toLowerCase();
+            const itemFilter = document.getElementById('history-item-filter')?.value || 'ALL';
+            const shiftFilter = document.getElementById('history-shift-filter')?.value || 'ALL';
             const typeFilter = document.getElementById('history-type-filter')?.value || 'ALL';
             const rangeFilter = document.getElementById('history-range-filter')?.value || 'ALL';
             const customDateStr = document.getElementById('history-custom-date')?.value || '';
@@ -3280,6 +3212,12 @@
             return [...state.transactions]
                 .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0))
                 .filter((tx) => {
+                    if (itemFilter !== 'ALL' && String(tx.itemCode || tx.itemId || '').toUpperCase() !== itemFilter.toUpperCase()) {
+                        return false;
+                    }
+                    if (shiftFilter !== 'ALL' && String(tx.shift || '') !== shiftFilter) {
+                        return false;
+                    }
                     if (typeFilter !== 'ALL' && tx.type !== typeFilter) return false;
 
                     const ts = Number(tx.timestamp) || 0;
@@ -3326,28 +3264,64 @@
         }
 
         function renderHistoryList() {
+            populateHistoryItemFilter();
             const container = document.getElementById('history-list-container');
+            const cardSummary = document.getElementById('history-item-card-summary');
             if (!container) return;
 
+            const selectedItemCode = document.getElementById('history-item-filter')?.value || 'ALL';
             const list = getFilteredTransactions();
             const keyAdmin = isKeyAdmin();
+
+            if (cardSummary) {
+                if (selectedItemCode !== 'ALL') {
+                    const itemObj = state.items.find((i) => String(i.code).toUpperCase() === selectedItemCode.toUpperCase());
+                    const totalIn = list.filter((t) => t.type === 'IN').reduce((s, t) => s + (Number(t.qty) || 0), 0);
+                    const totalOut = list.filter((t) => t.type === 'OUT').reduce((s, t) => s + (Number(t.qty) || 0), 0);
+                    cardSummary.classList.remove('hidden');
+                    cardSummary.innerHTML = `
+                        <div>
+                            <span class="font-extrabold text-blue-950">Kartu Stok: ${escapeHtml(selectedItemCode)}</span>
+                            ${itemObj ? `<span class="text-blue-800 ml-1.5">• ${escapeHtml(itemObj.name)} (Stok Saat Ini: <strong>${Number(itemObj.stock) || 0} ${escapeHtml(itemObj.unit)}</strong>)</span>` : ''}
+                        </div>
+                        <div class="flex items-center gap-3 font-bold">
+                            <span class="text-emerald-700">Masuk: +${totalIn}</span>
+                            <span class="text-rose-700">Keluar: -${totalOut}</span>
+                            <span class="text-slate-700">${list.length} mutasi</span>
+                        </div>
+                    `;
+                } else {
+                    cardSummary.classList.add('hidden');
+                    cardSummary.innerHTML = '';
+                }
+            }
 
             if (list.length === 0) {
                 container.innerHTML = `
                     <div class="bg-white rounded-2xl p-10 border border-slate-200/80 text-center space-y-1">
                         <p class="text-sm font-bold text-slate-700">Belum ada riwayat transaksi</p>
-                        <p class="text-xs text-slate-500">Transaksi barang masuk (IN) dan keluar (OUT) akan tampil di sini.</p>
+                        <p class="text-xs text-slate-500">Transaksi barang masuk (IN), keluar (OUT), dan opname akan tampil di sini.</p>
                     </div>
                 `;
                 return;
             }
 
             container.innerHTML = list.map((tx) => {
+                const isOpname = tx.type === 'OPNAME';
                 const isIn = tx.type === 'IN';
-                const badgeClass = isIn
-                    ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
-                    : 'bg-rose-100 text-rose-700 border-rose-200';
-                const qtyPrefix = isIn ? '+' : '-';
+                const badgeClass = isOpname
+                    ? 'bg-amber-100 text-amber-800 border-amber-200'
+                    : isIn
+                        ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
+                        : 'bg-rose-100 text-rose-700 border-rose-200';
+                const badgeLabel = isOpname ? 'OPNAME' : isIn ? 'MASUK (IN)' : 'KELUAR (OUT)';
+                const qtyNum = Number(tx.qty) || 0;
+                const qtyPrefix = isOpname ? (qtyNum > 0 ? '+' : '') : (isIn ? '+' : '-');
+                const qtyColorClass = isOpname
+                    ? 'text-amber-700'
+                    : isIn
+                        ? 'text-emerald-600'
+                        : 'text-rose-600';
                 const officerLabel = formatOfficerLabel(tx);
 
                 const deleteBtn = keyAdmin ? `
@@ -3360,7 +3334,7 @@
                     <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div class="space-y-1.5 min-w-0">
                             <div class="flex flex-wrap items-center gap-2">
-                                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${badgeClass}">${isIn ? 'MASUK (IN)' : 'KELUAR (OUT)'}</span>
+                                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${badgeClass}">${badgeLabel}</span>
                                 <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-extrabold">${escapeHtml(tx.itemCode)}</span>
                                 ${tx.shift ? `<span class="px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-bold">${escapeHtml(tx.shift)}</span>` : ''}
                                 <span class="text-xs text-slate-400">${escapeHtml(formatTimestamp(tx.timestamp))}</span>
@@ -3374,7 +3348,7 @@
 
                         <div class="flex items-center justify-between sm:justify-end gap-4 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
                             <div class="text-left sm:text-right">
-                                <span class="text-lg font-extrabold ${isIn ? 'text-emerald-600' : 'text-rose-600'}">${qtyPrefix}${Number(tx.qty) || 0} ${escapeHtml(tx.unit || '')}</span>
+                                <span class="text-lg font-extrabold ${qtyColorClass}">${qtyPrefix}${qtyNum} ${escapeHtml(tx.unit || '')}</span>
                                 <span class="block text-[11px] font-semibold text-slate-500">Stok: ${Number(tx.stockBefore) || 0} → <strong>${Number(tx.stockAfter) || 0}</strong></span>
                             </div>
                             ${deleteBtn}
@@ -3550,173 +3524,306 @@
             showToast('Laporan Excel modern berhasil diunduh.', 'success');
         }
 
-        function renderAccountList() {
-            const container = document.getElementById('account-list-container');
-            if (!container) return;
+        function exportCurrentStockToExcel() {
+            if (!Array.isArray(state.items) || state.items.length === 0) {
+                showToast('Tidak ada data stok untuk diexport.', 'warning');
+                return;
+            }
 
-            const keyAdmin = isKeyAdmin();
-            container.innerHTML = state.accounts.map((acc) => {
-                const isKey = acc.role === 'KEY_ADMIN';
-                const roleBadge = isKey
-                    ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-100 text-amber-800">KEY_ADMIN</span>'
-                    : '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-100 text-blue-700">ADMIN</span>';
+            const exportedAt = new Date().toLocaleString('id-ID', {
+                day: '2-digit',
+                month: 'long',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
 
-                const canDelete = keyAdmin && acc.id !== currentUser.id && state.accounts.length > 1;
-                const actionsHtml = keyAdmin ? `
-                    <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                        <button type="button" onclick="openEditAccountModal('${escapeHtml(acc.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 transition">Edit</button>
-                        ${canDelete
-                            ? `<button type="button" onclick="confirmDeleteAccount('${escapeHtml(acc.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white transition">Hapus</button>`
-                            : ''}
-                    </div>
-                ` : '';
+            const totalUnits = state.items.reduce((s, i) => s + (Number(i.stock) || 0), 0);
+            const lowCount = state.items.filter((i) => (Number(i.stock) || 0) <= (Number(i.minStock) || 0)).length;
+
+            const rowsHtml = state.items.map((item, idx) => {
+                const stockVal = Number(item.stock) || 0;
+                const minVal = Number(item.minStock) || 0;
+                const statusLabel = stockVal <= 0 ? 'HABIS' : (stockVal <= minVal ? 'MENIPIS' : 'AMAN');
+                const statusBg = stockVal <= 0 ? '#ffe4e6' : (stockVal <= minVal ? '#fef3c7' : '#d1fae5');
+                const statusColor = stockVal <= 0 ? '#9f1239' : (stockVal <= minVal ? '#92400e' : '#065f46');
+                const rowBg = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
 
                 return `
-                    <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between gap-4">
-                        <div class="space-y-2">
-                            <div class="flex items-center justify-between gap-2">
-                                ${roleBadge}
-                                <span class="text-[11px] font-semibold text-slate-400">${currentUser && acc.id === currentUser.id ? 'Sesi Aktif' : ''}</span>
-                            </div>
-                            <h3 class="text-base font-extrabold text-slate-900">${escapeHtml(acc.name)}</h3>
-                            <p class="text-xs text-slate-500">${escapeHtml(acc.email)}</p>
-                        </div>
-                        ${actionsHtml}
-                    </div>
+                    <tr style="background-color:${rowBg};">
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;font-size:11px;">${idx + 1}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;font-weight:700;font-size:11px;">${escapeHtml(item.code)}</td>
+                        <td style="padding:8px 12px;border:1px solid #cbd5e1;font-weight:600;font-size:11px;">${escapeHtml(item.name)}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;font-size:11px;">${escapeHtml(item.unit)}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:right;font-weight:700;font-size:12px;">${stockVal}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:right;font-size:11px;">${minVal}</td>
+                        <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:center;">
+                            <span style="display:inline-block;padding:3px 9px;border-radius:999px;background-color:${statusBg};color:${statusColor};font-weight:700;font-size:10px;">${statusLabel}</span>
+                        </td>
+                    </tr>
                 `;
             }).join('');
 
+            const htmlDoc = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                <head><meta charset="UTF-8"></head>
+                <body style="font-family:Calibri,Arial,sans-serif;margin:18px;">
+                    <table style="border-collapse:collapse;width:100%;margin-bottom:12px;">
+                        <tr>
+                            <td colspan="7" style="background-color:#0f172a;color:#ffffff;padding:14px 16px;font-size:16px;font-weight:700;">
+                                📦 STOCK GD.D — LAPORAN POSISI STOK TERKINI
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="7" style="background-color:#1e293b;color:#e2e8f0;padding:8px 16px;font-size:11px;">
+                                Dicetak: <strong>${escapeHtml(exportedAt)}</strong> &nbsp;|&nbsp; Jenis Barang: <strong>${state.items.length}</strong> &nbsp;|&nbsp; Total Unit: <strong>${totalUnits}</strong> &nbsp;|&nbsp; Menipis/Habis: <strong>${lowCount}</strong>
+                            </td>
+                        </tr>
+                    </table>
+                    <table style="border-collapse:collapse;width:100%;">
+                        <thead>
+                            <tr style="background-color:#0284c7;color:#ffffff;font-size:11px;">
+                                <th style="padding:10px 8px;border:1px solid #0369a1;text-align:center;">No</th>
+                                <th style="padding:10px 10px;border:1px solid #0369a1;text-align:left;">Kode Barang</th>
+                                <th style="padding:10px 12px;border:1px solid #0369a1;text-align:left;">Nama Barang</th>
+                                <th style="padding:10px 10px;border:1px solid #0369a1;text-align:center;">Satuan</th>
+                                <th style="padding:10px 10px;border:1px solid #0369a1;text-align:right;">Stok Saat Ini</th>
+                                <th style="padding:10px 10px;border:1px solid #0369a1;text-align:right;">Min. Stok</th>
+                                <th style="padding:10px 10px;border:1px solid #0369a1;text-align:center;">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob(['\ufeff', htmlDoc], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `Stok_Terkini_Gedung_D_${new Date().toISOString().slice(0, 10)}.xls`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast('Laporan posisi stok saat ini berhasil diunduh.', 'success');
+        }
+
+        function openBulkQrModal() {
+            const modal = document.getElementById('bulk-qr-modal');
+            const grid = document.getElementById('bulk-qr-print-grid');
+            if (!modal || !grid) return;
+
+            if (state.items.length === 0) {
+                showToast('Belum ada barang untuk dicetak QR-nya.', 'warning');
+                return;
+            }
+
+            grid.innerHTML = state.items.map((item) => `
+                <label class="bulk-qr-card border border-slate-200 rounded-2xl p-3 bg-white flex flex-col items-center text-center gap-2 cursor-pointer hover:border-blue-400 transition">
+                    <div class="w-full flex items-center justify-between text-[11px] no-print">
+                        <span class="font-extrabold text-blue-700">${escapeHtml(item.code)}</span>
+                        <input type="checkbox" checked data-bulk-qr-code="${escapeHtml(item.code)}" onchange="updateBulkQrCount()" class="w-4 h-4 rounded accent-blue-600">
+                    </div>
+                    <div class="font-extrabold text-blue-700 text-xs hidden print:block">${escapeHtml(item.code)}</div>
+                    <p class="text-xs font-extrabold text-slate-900 line-clamp-2 leading-tight">${escapeHtml(item.name)}</p>
+                    <div data-qr-target="${escapeHtml(item.code)}" class="p-1.5 bg-white rounded-xl border border-slate-100 flex items-center justify-center min-h-[112px] min-w-[112px]"></div>
+                    <span class="text-[10px] font-semibold text-slate-500">Satuan: ${escapeHtml(item.unit)}</span>
+                </label>
+            `).join('');
+
+            if (typeof QRCode === 'function') {
+                grid.querySelectorAll('[data-qr-target]').forEach((target) => {
+                    const codeVal = target.getAttribute('data-qr-target') || '';
+                    new QRCode(target, {
+                        text: codeVal,
+                        width: 100,
+                        height: 100,
+                        colorDark: '#0f172a',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                });
+            }
+
+            updateBulkQrCount();
+            modal.classList.remove('hidden');
             refreshIcons();
         }
 
-        function openAccountModal() {
-            if (!isKeyAdmin()) {
-                showToast('Hanya KEY ADMIN yang dapat menambah akun.', 'warning');
-                return;
-            }
-            document.getElementById('account-form')?.reset();
-            document.getElementById('account-modal').classList.remove('hidden');
-            refreshIcons();
+        function closeBulkQrModal() {
+            document.body.classList.remove('printing-bulk-qr');
+            document.getElementById('bulk-qr-modal')?.classList.add('hidden');
         }
 
-        function closeAccountModal() {
-            document.getElementById('account-modal').classList.add('hidden');
-        }
-
-        async function handleAddAccount(event) {
-            event.preventDefault();
-            if (!isKeyAdmin()) return;
-
-            const name = sanitizeCleanText(document.getElementById('acc-name').value, 80);
-            const email = sanitizeCleanText(document.getElementById('acc-email').value, 120).toLowerCase();
-            const password = document.getElementById('acc-password').value;
-            const role = document.getElementById('acc-role').value === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN';
-
-            if (!name || !email || password.length < 6) {
-                showToast('Isi nama, email, dan password minimal 6 karakter.', 'error');
-                return;
-            }
-
-            if (state.accounts.some((a) => a.email.toLowerCase() === email)) {
-                showToast('Email akun sudah terdaftar.', 'error');
-                return;
-            }
-
-            const hashedPassword = await hashPasswordSha256(password);
-            state.accounts.push({
-                id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                name,
-                email,
-                password: hashedPassword,
-                role,
-                updatedAt: Date.now()
+        function setBulkQrSelection(checked) {
+            document.querySelectorAll('#bulk-qr-print-grid input[data-bulk-qr-code]').forEach((cb) => {
+                cb.checked = Boolean(checked);
             });
-
-            saveState(true);
-            closeAccountModal();
-            renderAccountList();
-            showToast(`Akun "${name}" berhasil ditambahkan dengan enkripsi SHA-256.`, 'success');
+            updateBulkQrCount();
         }
 
-        function openEditAccountModal(accId) {
-            if (!isKeyAdmin()) return;
-            const acc = state.accounts.find((a) => a.id === accId);
-            if (!acc) return;
+        function updateBulkQrCount() {
+            const checkboxes = Array.from(document.querySelectorAll('#bulk-qr-print-grid input[data-bulk-qr-code]'));
+            const selected = checkboxes.filter((cb) => cb.checked).length;
+            const countEl = document.getElementById('bulk-qr-selected-count');
+            if (countEl) {
+                countEl.textContent = `${selected} dari ${checkboxes.length} dipilih`;
+            }
+            checkboxes.forEach((cb) => {
+                const card = cb.closest('.bulk-qr-card');
+                if (card) {
+                    card.classList.toggle('hidden-for-print', !cb.checked);
+                }
+            });
+        }
 
-            document.getElementById('edit-acc-id').value = acc.id;
-            document.getElementById('edit-acc-name').value = acc.name;
-            document.getElementById('edit-acc-email').value = acc.email;
-            document.getElementById('edit-acc-password').value = '';
-            document.getElementById('edit-acc-password').placeholder = 'Kosongkan jika tidak ganti password';
-            document.getElementById('edit-acc-password').required = false;
-            document.getElementById('edit-acc-role').value = acc.role;
-            document.getElementById('edit-account-modal').classList.remove('hidden');
+        function printBulkQrLabels() {
+            const checkboxes = Array.from(document.querySelectorAll('#bulk-qr-print-grid input[data-bulk-qr-code]'));
+            const selectedCount = checkboxes.filter((cb) => cb.checked).length;
+            if (selectedCount === 0) {
+                showToast('Pilih minimal 1 label QR untuk dicetak.', 'warning');
+                return;
+            }
+            checkboxes.forEach((cb) => {
+                const card = cb.closest('.bulk-qr-card');
+                if (card) {
+                    card.classList.toggle('hidden', !cb.checked);
+                }
+            });
+            document.body.classList.add('printing-bulk-qr');
+            window.print();
+            setTimeout(() => {
+                document.body.classList.remove('printing-bulk-qr');
+                checkboxes.forEach((cb) => {
+                    const card = cb.closest('.bulk-qr-card');
+                    if (card) card.classList.remove('hidden');
+                });
+            }, 400);
+        }
+
+        function exportDatabaseBackupJson() {
+            if (!isKeyAdmin()) {
+                showToast('Hanya KEY ADMIN yang dapat mencadangkan database.', 'warning');
+                return;
+            }
+            const backupPayload = {
+                app: 'Stock Gd.D',
+                exportedAt: new Date().toISOString(),
+                data: normalizeState(state)
+            };
+            const blob = new Blob([JSON.stringify(backupPayload, null, 2)], {
+                type: 'application/json;charset=utf-8;'
+            });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `Backup_Stock_GdD_${new Date().toISOString().slice(0, 10)}.json`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast('File cadangan JSON berhasil diunduh.', 'success');
+        }
+
+        function triggerRestoreDatabaseJson() {
+            if (!isKeyAdmin()) {
+                showToast('Hanya KEY ADMIN yang dapat memulihkan database.', 'warning');
+                return;
+            }
+            const input = document.getElementById('restore-json-file-input');
+            if (!input) return;
+            input.value = '';
+            input.click();
+        }
+
+        function handleRestoreDatabaseJson(event) {
+            if (!isKeyAdmin()) return;
+            const file = event?.target?.files?.[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(String(e.target.result || '{}'));
+                    const rawState = parsed && parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+                    if (!rawState || (!Array.isArray(rawState.items) && !Array.isArray(rawState.transactions))) {
+                        showToast('Format file backup JSON tidak valid.', 'error');
+                        return;
+                    }
+                    const restored = normalizeState(rawState);
+                    openYesNoConfirmModal(
+                        'Konfirmasi Restore JSON',
+                        `Pulihkan ${restored.items.length} barang, ${restored.transactions.length} riwayat, dan ${restored.accounts.length} akun dari file cadangan ini?`,
+                        () => {
+                            if (!isKeyAdmin()) return;
+                            state = {
+                                ...restored,
+                                updatedAt: Date.now()
+                            };
+                            saveState(true);
+                            renderStockList();
+                            populateTxItemSelect('', '');
+                            updateSelectedItemPreview();
+                            renderHistoryList();
+                            renderAccountList();
+                            showToast('Database berhasil dipulihkan dari file JSON.', 'success');
+                        }
+                    );
+                } catch (_) {
+                    showToast('Gagal membaca file JSON. Pastikan format file benar.', 'error');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function openArchiveModal() {
+            if (!isKeyAdmin()) {
+                showToast('Hanya KEY ADMIN yang dapat membersihkan riwayat lama.', 'warning');
+                return;
+            }
+            const countEl = document.getElementById('archive-current-tx-count');
+            if (countEl) {
+                countEl.textContent = String(state.transactions.length);
+            }
+            document.getElementById('archive-modal')?.classList.remove('hidden');
             refreshIcons();
         }
 
-        function closeEditAccountModal() {
-            document.getElementById('edit-account-modal').classList.add('hidden');
+        function closeArchiveModal() {
+            document.getElementById('archive-modal')?.classList.add('hidden');
         }
 
-        function handleSaveEditedAccount(event) {
-            event.preventDefault();
+        function executeArchiveCleanup() {
             if (!isKeyAdmin()) return;
+            const ageVal = document.getElementById('archive-age-select')?.value || '90';
+            const cutoffTs = ageVal === 'ALL'
+                ? Date.now() + 86400000
+                : Date.now() - (parseInt(ageVal, 10) || 90) * 24 * 60 * 60 * 1000;
 
-            const id = document.getElementById('edit-acc-id').value;
-            const name = sanitizeCleanText(document.getElementById('edit-acc-name').value, 80);
-            const email = sanitizeCleanText(document.getElementById('edit-acc-email').value, 120).toLowerCase();
-            const newPassword = document.getElementById('edit-acc-password').value;
-            const role = document.getElementById('edit-acc-role').value === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN';
-
-            if (!name || !email || (newPassword && newPassword.length < 6)) {
-                showToast('Data akun belum valid (password baru minimal 6 karakter).', 'error');
+            const toRemove = state.transactions.filter((tx) => (Number(tx.timestamp) || 0) < cutoffTs);
+            if (toRemove.length === 0) {
+                showToast('Tidak ada riwayat lama yang memenuhi kriteria pembersihan.', 'info');
                 return;
             }
 
-            if (state.accounts.some((a) => a.email.toLowerCase() === email && a.id !== id)) {
-                showToast('Email sudah dipakai akun lain.', 'error');
-                return;
-            }
-
-            const idx = state.accounts.findIndex((a) => a.id === id);
-            if (idx === -1) return;
-
+            const labelText = ageVal === 'ALL' ? 'seluruh riwayat transaksi' : `riwayat lebih lama dari ${ageVal} hari`;
             openYesNoConfirmModal(
-                'Konfirmasi Edit Akun',
-                `Simpan perubahan data akun "${name}" (${email}, role ${role})?`,
-                async () => {
+                'Konfirmasi Pembersihan Arsip',
+                `Hapus ${toRemove.length} catatan (${labelText}) dari sistem & cloud?`,
+                () => {
                     if (!isKeyAdmin()) return;
-                    const targetIdx = state.accounts.findIndex((a) => a.id === id);
-                    if (targetIdx === -1) return;
-
-                    const finalPassword = newPassword
-                        ? await hashPasswordSha256(newPassword)
-                        : state.accounts[targetIdx].password;
-
-                    state.accounts[targetIdx] = {
-                        ...state.accounts[targetIdx],
-                        name,
-                        email,
-                        password: finalPassword,
-                        role,
-                        updatedAt: Date.now()
-                    };
-                    if (currentUser && currentUser.id === id) {
-                        currentUser = {
-                            id: state.accounts[targetIdx].id,
-                            name: formatRoleLabel(state.accounts[targetIdx].role || state.accounts[targetIdx].name),
-                            email: state.accounts[targetIdx].email,
-                            role: state.accounts[targetIdx].role
-                        };
-                        safeWriteTabSession(SESSION_KEY, JSON.stringify(currentUser));
-                        updateUserHeader();
-                        applyRolePermissions();
-                    }
-
+                    const removedIds = new Set(toRemove.map((t) => t.id));
+                    state.transactions = state.transactions.filter((t) => !removedIds.has(t.id));
+                    if (!Array.isArray(state.deletedTxIds)) state.deletedTxIds = [];
+                    removedIds.forEach((id) => {
+                        if (!state.deletedTxIds.includes(id)) state.deletedTxIds.push(id);
+                    });
                     saveState(true);
-                    closeEditAccountModal();
-                    renderAccountList();
-                    showToast('Perubahan akun disimpan.', 'success');
+                    closeArchiveModal();
+                    renderHistoryList();
+                    showToast(`${toRemove.length} riwayat lama berhasil dibersihkan.`, 'success');
                 }
             );
         }
