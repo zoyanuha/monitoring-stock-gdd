@@ -1068,6 +1068,14 @@
                 </div>
 
                 <div>
+                    <label for="excel-import-mode" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Mode Import Data</label>
+                    <select id="excel-import-mode" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white focus:border-blue-600 outline-none text-xs sm:text-sm font-bold text-slate-800">
+                        <option value="REPLACE">Ganti Semua Data Stok dengan Isi Excel (Sesuai File Excel)</option>
+                        <option value="MERGE">Gabung / Update ke Data Lama (Pertahankan Item Lama)</option>
+                    </select>
+                </div>
+
+                <div>
                     <label for="excel-file-input" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Pilih File (.xlsx / .xls / .csv)</label>
                     <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
                 </div>
@@ -2657,7 +2665,11 @@
                     }
 
                     let importedCount = 0;
-                    const itemMap = new Map(state.items.map((i) => [String(i.code).toUpperCase(), { ...i }]));
+                    const importMode = document.getElementById('excel-import-mode')?.value || 'REPLACE';
+                    const itemMap = importMode === 'MERGE'
+                        ? new Map(state.items.map((i) => [String(i.code).toUpperCase(), { ...i }]))
+                        : new Map();
+                    const importedCodesSet = new Set();
 
                     rows.forEach((row) => {
                         const code = sanitizeCleanText(row.Kode ?? row.kode ?? row.Code ?? '', 32).toUpperCase();
@@ -2668,6 +2680,7 @@
 
                         if (!code || !name) return;
 
+                        importedCodesSet.add(code);
                         if (Array.isArray(state.deletedItemIds)) {
                             state.deletedItemIds = state.deletedItemIds.filter((delId) => delId !== code);
                         }
@@ -2689,6 +2702,16 @@
                         return;
                     }
 
+                    if (importMode === 'REPLACE') {
+                        if (!Array.isArray(state.deletedItemIds)) state.deletedItemIds = [];
+                        state.items.forEach((oldItem) => {
+                            const oldCode = String(oldItem.id || oldItem.code || '').toUpperCase();
+                            if (oldCode && !importedCodesSet.has(oldCode) && !state.deletedItemIds.includes(oldCode)) {
+                                state.deletedItemIds.push(oldCode);
+                            }
+                        });
+                    }
+
                     state.items = Array.from(itemMap.values());
                     saveState(true);
                     closeImportModal();
@@ -2698,7 +2721,12 @@
                         document.getElementById('tx-item-search')?.value || ''
                     );
                     updateSelectedItemPreview();
-                    showToast(`Berhasil mengimpor ${importedCount} data barang.`, 'success');
+                    showToast(
+                        importMode === 'REPLACE'
+                            ? `Berhasil mengganti stok dengan ${itemMap.size} data barang dari Excel.`
+                            : `Berhasil mengimpor ${importedCount} baris (Total stok: ${itemMap.size} barang).`,
+                        'success'
+                    );
                 } catch (_) {
                     showToast('Gagal membaca file Excel. Pastikan file tidak rusak.', 'error');
                 } finally {
