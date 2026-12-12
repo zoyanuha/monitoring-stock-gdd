@@ -1319,6 +1319,34 @@
             delete memoryStorage[key];
         }
 
+        function safeReadTabSession(key) {
+            try {
+                if (window.sessionStorage) {
+                    const val = window.sessionStorage.getItem(key);
+                    if (val !== null) return val;
+                }
+            } catch (_) {}
+            return Object.prototype.hasOwnProperty.call(memoryStorage, key) ? memoryStorage[key] : null;
+        }
+
+        function safeWriteTabSession(key, value) {
+            try {
+                if (window.sessionStorage) {
+                    window.sessionStorage.setItem(key, value);
+                    return true;
+                }
+            } catch (_) {}
+            memoryStorage[key] = value;
+            return false;
+        }
+
+        function safeRemoveTabSession(key) {
+            try {
+                if (window.sessionStorage) window.sessionStorage.removeItem(key);
+            } catch (_) {}
+            delete memoryStorage[key];
+        }
+
         function getOrCreateDeviceId() {
             let id = safeReadStorage(DEVICE_ID_KEY);
             if (!id) {
@@ -1564,7 +1592,7 @@
 
         function recordUserActivity() {
             if (!currentUser) return;
-            safeWriteStorage(LAST_ACTIVE_KEY, String(Date.now()));
+            safeWriteTabSession(LAST_ACTIVE_KEY, String(Date.now()));
             if (idleTimeoutTimer) {
                 clearTimeout(idleTimeoutTimer);
             }
@@ -1575,7 +1603,7 @@
 
         function enforceIdleExpiration() {
             if (!currentUser) return false;
-            const lastActive = Number(safeReadStorage(LAST_ACTIVE_KEY)) || 0;
+            const lastActive = Number(safeReadTabSession(LAST_ACTIVE_KEY)) || 0;
             if (lastActive > 0 && Date.now() - lastActive >= IDLE_TIMEOUT_MS) {
                 if (idleTimeoutTimer) {
                     clearTimeout(idleTimeoutTimer);
@@ -1606,7 +1634,7 @@
                 clearInterval(idleCheckInterval);
                 idleCheckInterval = null;
             }
-            safeRemoveStorage(LAST_ACTIVE_KEY);
+            safeRemoveTabSession(LAST_ACTIVE_KEY);
         }
 
         window.getCurrentStateSnapshot = function () {
@@ -1984,7 +2012,7 @@
                 email: matched.email,
                 role: matched.role
             };
-            safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
+            safeWriteTabSession(SESSION_KEY, JSON.stringify(currentUser));
             startIdleWatchdog();
 
             if (emailInput) emailInput.value = '';
@@ -2019,7 +2047,9 @@
             stopIdleWatchdog();
             stopCameraScanner();
             currentUser = null;
+            safeRemoveTabSession(SESSION_KEY);
             safeRemoveStorage(SESSION_KEY);
+            safeRemoveStorage(LAST_ACTIVE_KEY);
             document.getElementById('app-shell')?.classList.add('hidden');
             document.getElementById('auth-screen')?.classList.remove('hidden');
             updateLoginLockUI();
@@ -3688,7 +3718,7 @@
                             email: state.accounts[targetIdx].email,
                             role: state.accounts[targetIdx].role
                         };
-                        safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
+                        safeWriteTabSession(SESSION_KEY, JSON.stringify(currentUser));
                         updateUserHeader();
                         applyRolePermissions();
                     }
@@ -3760,8 +3790,12 @@
                 refreshIcons();
                 updateLoginLockUI();
 
+                // Hapus sisa sesi lama di localStorage agar link baru/tab baru tidak langsung masuk tanpa login
+                safeRemoveStorage(SESSION_KEY);
+                safeRemoveStorage(LAST_ACTIVE_KEY);
+
                 let restoredSession = null;
-                const rawSession = safeReadStorage(SESSION_KEY);
+                const rawSession = safeReadTabSession(SESSION_KEY);
                 if (rawSession) {
                     try {
                         const parsedSession = JSON.parse(rawSession);
@@ -3786,7 +3820,7 @@
 
                 if (restoredSession) {
                     currentUser = restoredSession;
-                    safeWriteStorage(SESSION_KEY, JSON.stringify(currentUser));
+                    safeWriteTabSession(SESSION_KEY, JSON.stringify(currentUser));
                     if (!enforceIdleExpiration()) {
                         startIdleWatchdog();
                         document.getElementById('auth-screen')?.classList.add('hidden');
