@@ -895,7 +895,7 @@
                             <p class="text-xs text-slate-500">Catat barang masuk (IN), keluar (OUT), atau penyesuaian hitung fisik (OPNAME)</p>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200/70">
+                        <div id="tx-mode-switcher" class="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200/70">
                             <button type="button" id="btn-mode-in" onclick="setTxMode('IN')" class="py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-1.5 transition">
                                 <i data-lucide="arrow-down-left" class="w-4 h-4 shrink-0"></i>
                                 <span>Masuk (IN)</span>
@@ -904,7 +904,7 @@
                                 <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
                                 <span>Keluar (OUT)</span>
                             </button>
-                            <button type="button" id="btn-mode-opname" onclick="setTxMode('OPNAME')" class="key-admin-only hidden py-3 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition">
+                            <button type="button" id="btn-mode-opname" onclick="setTxMode('OPNAME')" class="key-admin-only hidden py-3 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition" style="display: none;">
                                 <i data-lucide="clipboard-check" class="w-4 h-4 shrink-0"></i>
                                 <span>Opname</span>
                             </button>
@@ -931,7 +931,7 @@
                                 </div>
                             </div>
 
-                            <div id="opname-variance-box" class="hidden p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-xs">
+                            <div id="opname-variance-box" class="key-admin-only hidden p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-xs" style="display: none;">
                                 <div>
                                     <span class="font-bold text-amber-900 block">Selisih Hitung Fisik (Variance)</span>
                                     <span id="opname-variance-detail" class="text-[11px] text-amber-800">Stok sistem akan disesuaikan menjadi jumlah fisik</span>
@@ -955,7 +955,7 @@
                                 </div>
                                 <div>
                                     <label for="tx-note" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Keterangan / Catatan</label>
-                                    <input type="text" id="tx-note" placeholder="Contoh: Restock vendor / Opname bulanan" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm transition">
+                                    <input type="text" id="tx-note" placeholder="Contoh: Restock vendor / Catatan shift" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm transition">
                                 </div>
                             </div>
 
@@ -2297,10 +2297,21 @@
                 el.classList.toggle('hidden', !keyAdmin);
                 el.style.display = keyAdmin ? '' : 'none';
             });
+            const modeSwitcher = document.getElementById('tx-mode-switcher');
+            if (modeSwitcher) {
+                modeSwitcher.classList.toggle('grid-cols-3', keyAdmin);
+                modeSwitcher.classList.toggle('grid-cols-2', !keyAdmin);
+            }
             const opnameBtn = document.getElementById('btn-mode-opname');
             if (opnameBtn) {
                 opnameBtn.classList.toggle('hidden', !keyAdmin);
                 opnameBtn.style.display = keyAdmin ? '' : 'none';
+            }
+            const varianceBox = document.getElementById('opname-variance-box');
+            if (varianceBox) {
+                const showVariance = keyAdmin && txMode === 'OPNAME';
+                varianceBox.classList.toggle('hidden', !showVariance);
+                varianceBox.style.display = showVariance ? '' : 'none';
             }
             if (!keyAdmin && txMode === 'OPNAME') {
                 txMode = 'IN';
@@ -2964,6 +2975,11 @@
         }
 
         function updateTxModeButtons() {
+            const keyAdmin = isKeyAdmin();
+            if (!keyAdmin && txMode === 'OPNAME') {
+                txMode = 'IN';
+            }
+
             const btnIn = document.getElementById('btn-mode-in');
             const btnOut = document.getElementById('btn-mode-out');
             const btnOpname = document.getElementById('btn-mode-opname');
@@ -2975,7 +2991,12 @@
             if (btnIn) btnIn.className = inactiveClass;
             if (btnOut) btnOut.className = inactiveClass;
             if (btnOpname) btnOpname.className = inactiveClass;
-            if (varianceBox) varianceBox.classList.toggle('hidden', txMode !== 'OPNAME');
+
+            const showVarianceBox = keyAdmin && txMode === 'OPNAME';
+            if (varianceBox) {
+                varianceBox.classList.toggle('hidden', !showVarianceBox);
+                varianceBox.style.display = showVarianceBox ? '' : 'none';
+            }
 
             if (txMode === 'IN') {
                 if (btnIn) btnIn.className = 'py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-1.5 transition';
@@ -2991,7 +3012,7 @@
                     submitBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 transition';
                     submitBtn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Keluar</span>';
                 }
-            } else {
+            } else if (keyAdmin) {
                 if (btnOpname) btnOpname.className = 'py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-amber-600 text-white shadow flex items-center justify-center gap-1.5 transition';
                 if (qtyLabel) qtyLabel.innerHTML = 'Stok Fisik Terhitung <span class="text-rose-600">*</span>';
                 if (submitBtn) {
@@ -3089,7 +3110,7 @@
             document.getElementById('preview-item-meta').textContent = `Kode: ${item.code} • Satuan: ${item.unit} • Min. stok: ${Number(item.minStock) || 0}`;
             document.getElementById('preview-item-stock').textContent = String(currentStock);
 
-            if (txMode === 'OPNAME' && varianceBadge && varianceDetail) {
+            if (isKeyAdmin() && txMode === 'OPNAME' && varianceBadge && varianceDetail) {
                 const diff = physicalQty - currentStock;
                 const prefix = diff > 0 ? '+' : '';
                 varianceBadge.textContent = `${prefix}${diff} ${item.unit}`;
