@@ -981,8 +981,9 @@
                 <input type="hidden" id="item-edit-id">
 
                 <div>
-                    <label for="item-code" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Kode Barang <span class="text-[10px] font-semibold text-blue-600 normal-case">(Otomatis)</span></label>
-                    <input type="text" id="item-code" readonly required placeholder="GDD-001" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-100 text-slate-700 outline-none text-sm font-bold uppercase cursor-not-allowed">
+                    <label for="item-code" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Kode Barang / Kode Produk <span class="text-rose-600">*</span></label>
+                    <input type="text" id="item-code" required maxlength="32" placeholder="Contoh: GDD-001 atau SKU-ABC" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 text-slate-900 outline-none text-sm font-bold uppercase transition">
+                    <p class="text-[11px] text-slate-500 mt-1">Isi kode produk secara manual (custom). Akan otomatis diubah ke huruf kapital.</p>
                 </div>
 
                 <div>
@@ -2214,21 +2215,6 @@
                 .replace(/'/g, '&#39;');
         }
 
-        function generateNextItemCode() {
-            let maxNum = 0;
-            state.items.forEach((item) => {
-                const match = String(item.code || item.id || '').toUpperCase().match(/^GDD-(\d+)$/);
-                if (match) {
-                    const num = parseInt(match[1], 10);
-                    if (!isNaN(num) && num > maxNum) {
-                        maxNum = num;
-                    }
-                }
-            });
-            const nextNum = maxNum + 1;
-            return `GDD-${String(nextNum).padStart(3, '0')}`;
-        }
-
         function openItemModal(itemId = '') {
             if (!isKeyAdmin()) {
                 showToast('Hanya KEY ADMIN yang dapat mengelola master barang.', 'warning');
@@ -2237,24 +2223,28 @@
             const form = document.getElementById('item-form');
             form.reset();
             document.getElementById('item-edit-id').value = '';
+            const codeInput = document.getElementById('item-code');
 
             if (itemId) {
                 const existing = state.items.find((i) => i.id === itemId);
                 if (!existing) return;
                 document.getElementById('item-modal-title').textContent = 'Edit Data Barang';
                 document.getElementById('item-edit-id').value = existing.id;
-                document.getElementById('item-code').value = existing.code;
+                if (codeInput) codeInput.value = existing.code;
                 document.getElementById('item-name').value = existing.name;
                 document.getElementById('item-unit').value = existing.unit;
                 document.getElementById('item-min-stock').value = Number(existing.minStock) || 0;
             } else {
                 document.getElementById('item-modal-title').textContent = 'Tambah Barang Baru';
-                document.getElementById('item-code').value = generateNextItemCode();
+                if (codeInput) codeInput.value = '';
                 document.getElementById('item-min-stock').value = '5';
             }
 
             document.getElementById('item-modal').classList.remove('hidden');
             refreshIcons();
+            setTimeout(() => {
+                codeInput?.focus();
+            }, 50);
         }
 
         function closeItemModal() {
@@ -2266,19 +2256,21 @@
             if (!isKeyAdmin()) return;
 
             const editId = document.getElementById('item-edit-id').value.trim();
-            const code = sanitizeCleanText(editId ? document.getElementById('item-code').value : generateNextItemCode(), 32).toUpperCase();
+            const code = sanitizeCleanText(document.getElementById('item-code').value, 32).toUpperCase();
             const name = sanitizeCleanText(document.getElementById('item-name').value, 120);
             const unit = sanitizeCleanText(document.getElementById('item-unit').value, 32);
             const minStock = Math.max(0, parseInt(document.getElementById('item-min-stock').value, 10) || 0);
 
             if (!code || !name || !unit) {
-                showToast('Lengkapi kode, nama, dan satuan barang.', 'error');
+                showToast('Lengkapi kode produk, nama, dan satuan barang.', 'error');
                 return;
             }
 
-            const duplicate = state.items.find((i) => i.code.toUpperCase() === code && i.id !== editId);
+            const duplicate = state.items.find(
+                (i) => (String(i.code || '').toUpperCase() === code || String(i.id || '').toUpperCase() === code) && i.id !== editId
+            );
             if (duplicate) {
-                showToast(`Kode barang "${code}" sudah digunakan.`, 'error');
+                showToast(`Kode produk "${code}" sudah digunakan oleh barang lain.`, 'error');
                 return;
             }
 
@@ -2290,21 +2282,49 @@
                         if (!isKeyAdmin()) return;
                         const idx = state.items.findIndex((i) => i.id === editId);
                         if (idx !== -1) {
+                            const oldItem = state.items[idx];
+                            const oldId = oldItem.id;
+                            const oldCode = String(oldItem.code || oldId).toUpperCase();
+
+                            // Hapus kode baru dari daftar deletedItemIds jika sebelumnya pernah dihapus
+                            if (Array.isArray(state.deletedItemIds)) {
+                                state.deletedItemIds = state.deletedItemIds.filter((delId) => delId !== code);
+                                if (oldId !== code && !state.deletedItemIds.includes(oldId)) {
+                                    state.deletedItemIds.push(oldId);
+                                }
+                            }
+
                             state.items[idx] = {
-                                ...state.items[idx],
+                                ...oldItem,
+                                id: code,
                                 code,
                                 name,
                                 unit,
                                 minStock,
                                 updatedAt: Date.now()
                             };
+
+                            // Selaraskan referensi kode/nama pada riwayat transaksi jika kode diubah
+                            if (oldId !== code || oldCode !== code) {
+                                state.transactions = state.transactions.map((tx) => {
+                                    if (tx.itemId === oldId || String(tx.itemCode || '').toUpperCase() === oldCode) {
+                                        return {
+                                            ...tx,
+                                            itemId: code,
+                                            itemCode: code,
+                                            itemName: name
+                                        };
+                                    }
+                                    return tx;
+                                });
+                            }
+
                             saveState(true);
                             closeItemModal();
                             renderStockList();
-                            populateTxItemSelect(
-                                document.getElementById('tx-item-select')?.value || '',
-                                document.getElementById('tx-item-search')?.value || ''
-                            );
+                            const txSelect = document.getElementById('tx-item-select');
+                            const nextSelected = txSelect?.value === oldId ? code : (txSelect?.value || '');
+                            populateTxItemSelect(nextSelected, document.getElementById('tx-item-search')?.value || '');
                             updateSelectedItemPreview();
                             showToast(`Barang "${code}" diperbarui.`, 'success');
                         }
@@ -2316,10 +2336,21 @@
                     `Tambahkan barang baru "${code} - ${name}" (satuan: ${unit}, min. stok: ${minStock}) ke daftar stok?`,
                     () => {
                         if (!isKeyAdmin()) return;
-                        const latestCode = generateNextItemCode();
+                        const existsNow = state.items.some(
+                            (i) => String(i.code || '').toUpperCase() === code || String(i.id || '').toUpperCase() === code
+                        );
+                        if (existsNow) {
+                            showToast(`Kode produk "${code}" sudah terdaftar.`, 'error');
+                            return;
+                        }
+
+                        if (Array.isArray(state.deletedItemIds)) {
+                            state.deletedItemIds = state.deletedItemIds.filter((delId) => delId !== code);
+                        }
+
                         state.items.push({
-                            id: latestCode,
-                            code: latestCode,
+                            id: code,
+                            code,
                             name,
                             unit,
                             stock: 0,
@@ -2334,7 +2365,7 @@
                             document.getElementById('tx-item-search')?.value || ''
                         );
                         updateSelectedItemPreview();
-                        showToast(`Barang "${latestCode}" ditambahkan.`, 'success');
+                        showToast(`Barang "${code}" ditambahkan.`, 'success');
                     }
                 );
             }
@@ -3021,9 +3052,7 @@
             const rawText = String(decodedText || '').trim();
             if (!rawText) return;
 
-            // Ekstrak kode pola GDD-XXX jika QR berisi URL atau teks tambahan
-            const gddMatch = rawText.toUpperCase().match(/GDD-\d+/);
-            const cleaned = gddMatch ? gddMatch[0] : rawText.toUpperCase();
+            const cleaned = rawText.toUpperCase();
 
             const now = Date.now();
             if (cleaned === lastScannedCode && now - lastScanTime < 2000) return;
