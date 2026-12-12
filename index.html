@@ -904,7 +904,7 @@
                                 <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
                                 <span>Keluar (OUT)</span>
                             </button>
-                            <button type="button" id="btn-mode-opname" onclick="setTxMode('OPNAME')" class="key-admin-only py-3 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition">
+                            <button type="button" id="btn-mode-opname" onclick="setTxMode('OPNAME')" class="key-admin-only hidden py-3 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition">
                                 <i data-lucide="clipboard-check" class="w-4 h-4 shrink-0"></i>
                                 <span>Opname</span>
                             </button>
@@ -2295,7 +2295,13 @@
             const keyAdmin = isKeyAdmin();
             document.querySelectorAll('.key-admin-only').forEach((el) => {
                 el.classList.toggle('hidden', !keyAdmin);
+                el.style.display = keyAdmin ? '' : 'none';
             });
+            const opnameBtn = document.getElementById('btn-mode-opname');
+            if (opnameBtn) {
+                opnameBtn.classList.toggle('hidden', !keyAdmin);
+                opnameBtn.style.display = keyAdmin ? '' : 'none';
+            }
             if (!keyAdmin && txMode === 'OPNAME') {
                 txMode = 'IN';
                 updateTxModeButtons();
