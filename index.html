@@ -1067,6 +1067,308 @@
     </div>
 
     <!-- ===================================================================== -->
+    <!-- MODAL 1: TAMBAH / EDIT BARANG                                         -->
+    <!-- ===================================================================== -->
+    <div id="item-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5">
+            <div class="flex items-center justify-between">
+                <h3 id="item-modal-title" class="text-lg font-extrabold text-slate-900">Tambah Barang Baru</h3>
+                <button type="button" onclick="closeItemModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="item-form" onsubmit="handleItemFormSubmit(event)" class="space-y-4">
+                <input type="hidden" id="item-edit-id">
+
+                <div>
+                    <label for="item-code" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Kode Barang / Kode Produk (Manual) <span class="text-rose-600">*</span></label>
+                    <input type="text" id="item-code" required placeholder="Contoh: PRD-001 atau SKU-A12" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 text-sm font-extrabold uppercase outline-none transition">
+                </div>
+
+                <div>
+                    <label for="item-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Nama Barang <span class="text-rose-600">*</span></label>
+                    <input type="text" id="item-name" required placeholder="Contoh: Sarung Tangan Katun" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 text-sm font-medium outline-none transition">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label for="item-unit" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Satuan <span class="text-rose-600">*</span></label>
+                        <input type="text" id="item-unit" required placeholder="pcs, box, pack, roll" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 text-sm font-medium outline-none transition">
+                    </div>
+                    <div>
+                        <label for="item-min-stock" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Min. Stok <span class="text-rose-600">*</span></label>
+                        <input type="number" id="item-min-stock" min="0" step="1" value="5" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 text-sm font-bold outline-none transition">
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeItemModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow transition">Simpan Barang</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: QR CODE LABEL & PRINT                                        -->
+    <!-- ===================================================================== -->
+    <div id="qr-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 space-y-5 text-center">
+            <div class="flex items-center justify-between no-print">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Label QR Barang</span>
+                <button type="button" onclick="closeQrModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div id="qr-print-area" class="p-5 rounded-2xl border-2 border-dashed border-slate-200 bg-white space-y-3">
+                <span id="qr-label-code" class="inline-block px-3 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-extrabold tracking-wider">GDD-001</span>
+                <h4 id="qr-label-name" class="text-base font-extrabold text-slate-900">Nama Barang</h4>
+                <div id="qr-code-canvas" class="flex items-center justify-center py-2 min-h-[184px]"></div>
+                <p id="qr-label-unit" class="text-xs font-semibold text-slate-500">Satuan: pcs</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 no-print">
+                <button type="button" onclick="downloadQrLabelImage()" class="w-full py-3 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow transition">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Unduh QR</span>
+                </button>
+                <button type="button" onclick="window.print()" class="w-full py-3 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow transition">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>Cetak Label</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 3: IMPORT EXCEL                                                 -->
+    <!-- ===================================================================== -->
+    <div id="import-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-5">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-lg font-extrabold text-slate-900">Import Data Stok dari Excel</h3>
+                    <p class="text-xs text-slate-500">Format kolom: <span class="font-bold text-slate-700">Kode, Nama, Satuan, Stok, MinStok</span></p>
+                </div>
+                <button type="button" onclick="closeImportModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-blue-50/80 border border-blue-100 flex items-center justify-between gap-3">
+                <div class="text-xs text-blue-900">
+                    <p class="font-bold">Butuh contoh format Excel?</p>
+                    <p class="text-blue-700/80 mt-0.5">Unduh template siap pakai lalu isi data barang Gedung D.</p>
+                </div>
+                <button type="button" onclick="downloadExcelTemplate()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold shrink-0 transition">
+                    Template .xlsx
+                </button>
+            </div>
+
+            <div>
+                <label for="excel-import-mode" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Mode Import Data</label>
+                <select id="excel-import-mode" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm font-bold text-slate-800 outline-none">
+                    <option value="REPLACE" selected>Ganti Semua Data Stok dengan Isi Excel (Jumlah Persis Sesuai File)</option>
+                    <option value="MERGE">Gabung / Update ke Data Lama (Pertahankan Item Lama)</option>
+                </select>
+            </div>
+
+            <div>
+                <label for="excel-file-input" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Pilih File Excel (.xlsx, .xls, .csv)</label>
+                <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 border border-slate-200 rounded-xl p-1.5">
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" onclick="closeImportModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
+                <button type="button" id="btn-process-import" onclick="processExcelImport()" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow transition">Proses Import</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 4: TAMBAH AKUN ADMIN                                            -->
+    <!-- ===================================================================== -->
+    <div id="account-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-extrabold text-slate-900">Tambah Akun Pengguna</h3>
+                <button type="button" onclick="closeAccountModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="account-form" onsubmit="handleAccountFormSubmit(event)" class="space-y-4">
+                <div>
+                    <label for="acc-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Nama Lengkap</label>
+                    <input type="text" id="acc-name" required placeholder="Contoh: Admin Shift 2" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
+                </div>
+
+                <div>
+                    <label for="acc-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Email Login</label>
+                    <input type="email" id="acc-email" required placeholder="admin2@gdd.local" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
+                </div>
+
+                <div>
+                    <label for="acc-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Password</label>
+                    <div class="relative flex items-center">
+                        <input type="password" id="acc-password" required minlength="6" placeholder="Minimal 6 karakter" class="w-full pl-4 pr-12 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
+                        <button type="button" id="toggle-acc-password-btn" onclick="togglePasswordVisibility('acc-password', 'toggle-acc-password-btn')" aria-label="Lihat atau sembunyikan password" class="absolute right-2.5 p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition">
+                            <span data-eye-icon="open">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+                            </span>
+                            <span data-eye-icon="closed" class="hidden">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="acc-role" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Peran (Role)</label>
+                    <select id="acc-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-bold outline-none">
+                        <option value="ADMIN">ADMIN (Scan, Transaksi &amp; Riwayat)</option>
+                        <option value="KEY_ADMIN">KEY ADMIN (Akses Penuh)</option>
+                    </select>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeAccountModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow transition">Simpan Akun</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 5: EDIT AKUN ADMIN & PASSWORD                                   -->
+    <!-- ===================================================================== -->
+    <div id="edit-account-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-lg font-extrabold text-slate-900">Edit Akun &amp; Password</h3>
+                    <p class="text-xs text-slate-500">Perbarui nama, email, role, atau password akun</p>
+                </div>
+                <button type="button" onclick="closeEditAccountModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="edit-account-form" onsubmit="handleEditAccountSubmit(event)" class="space-y-4">
+                <input type="hidden" id="edit-acc-id">
+
+                <div>
+                    <label for="edit-acc-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Nama Lengkap</label>
+                    <input type="text" id="edit-acc-name" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
+                </div>
+
+                <div>
+                    <label for="edit-acc-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Email Login</label>
+                    <input type="email" id="edit-acc-email" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
+                </div>
+
+                <div>
+                    <label for="edit-acc-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Password Baru (Opsional)</label>
+                    <div class="relative flex items-center">
+                        <input type="password" id="edit-acc-password" minlength="6" placeholder="Kosongkan jika tidak ingin mengganti password" class="w-full pl-4 pr-12 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
+                        <button type="button" id="toggle-edit-acc-password-btn" onclick="togglePasswordVisibility('edit-acc-password', 'toggle-edit-acc-password-btn')" aria-label="Lihat atau sembunyikan password baru" class="absolute right-2.5 p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition">
+                            <span data-eye-icon="open">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+                            </span>
+                            <span data-eye-icon="closed" class="hidden">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="edit-acc-role" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Peran (Role)</label>
+                    <select id="edit-acc-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-bold outline-none">
+                        <option value="ADMIN">ADMIN (Scan, Transaksi &amp; Riwayat)</option>
+                        <option value="KEY_ADMIN">KEY ADMIN (Akses Penuh)</option>
+                    </select>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeEditAccountModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Batal</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow transition">Simpan Perubahan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 6: KONFIRMASI YES / NO                                          -->
+    <!-- ===================================================================== -->
+    <div id="confirm-delete-modal" class="hidden fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 space-y-5 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+                <i data-lucide="help-circle" class="w-6 h-6"></i>
+            </div>
+            <div class="space-y-1.5">
+                <h3 id="confirm-delete-title" class="text-lg font-extrabold text-slate-900">Konfirmasi Tindakan</h3>
+                <p id="confirm-delete-message" class="text-xs text-slate-500 leading-relaxed">Apakah Anda yakin ingin melanjutkan tindakan ini?</p>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button type="button" onclick="closeYesNoConfirmModal()" class="py-3 px-4 rounded-xl text-xs font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">No</button>
+                <button type="button" id="btn-confirm-yes" onclick="executeYesNoConfirm()" class="py-3 px-4 rounded-xl text-xs font-extrabold bg-blue-600 hover:bg-blue-700 text-white shadow transition">Yes</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 7: PANDUAN PASANG APLIKASI DI HP (ANDROID & IPHONE)             -->
+    <!-- ===================================================================== -->
+    <div id="install-guide-modal" class="hidden fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5">
+            <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-slate-900 text-white flex items-center justify-center shadow-md shrink-0">
+                        <i data-lucide="smartphone" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-extrabold text-slate-900">Pasang Stock Gd.D di HP</h3>
+                        <p class="text-xs text-slate-500">Buka lebih cepat langsung dari layar utama</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeInstallGuideModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div id="install-device-status" class="hidden p-3 rounded-2xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900"></div>
+
+            <button type="button" id="btn-direct-native-install" onclick="triggerNativePromptNow()" class="hidden w-full py-3 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2 transition">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Pasang Sekarang</span>
+            </button>
+
+            <div class="space-y-3 text-xs">
+                <div id="guide-card-android" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+                    <p class="font-extrabold text-slate-800">Android (Chrome)</p>
+                    <p class="text-slate-600 leading-relaxed">Ketuk ikon <strong>titik tiga (⋮)</strong> di kanan atas lalu pilih <strong>Instal aplikasi</strong> atau <strong>Tambahkan ke layar utama</strong>.</p>
+                </div>
+
+                <div id="guide-card-ios" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+                    <p class="font-extrabold text-slate-800">iPhone / iPad (Safari)</p>
+                    <p class="text-slate-600 leading-relaxed">Ketuk tombol <strong>Bagikan</strong> lalu pilih <strong>Tambah ke Layar Utama</strong>.</p>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-1">
+                <button type="button" onclick="copyAppLinkForBrowser()" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                    <span>Salin Link</span>
+                </button>
+                <button type="button" onclick="closeInstallGuideModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition">Selesai</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
     <!-- MODAL 8: CETAK BANYAK LABEL QR SEKALIGUS                              -->
     <!-- ===================================================================== -->
     <div id="bulk-qr-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
@@ -1507,6 +1809,14 @@
             state = merged;
             safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
 
+            const shellEl = document.getElementById('app-shell');
+            const authEl = document.getElementById('auth-screen');
+            if (!currentUser || !currentUser.id) {
+                shellEl?.classList.add('hidden');
+                authEl?.classList.remove('hidden');
+                return changed;
+            }
+
             if (currentUser) {
                 const refreshed = state.accounts.find((a) => a.id === currentUser.id);
                 if (refreshed) {
@@ -1583,6 +1893,11 @@
             try {
                 const parsed = normalizeState(JSON.parse(raw));
                 state = mergeStatesSmartly(state, parsed);
+                if (!currentUser || !currentUser.id) {
+                    document.getElementById('app-shell')?.classList.add('hidden');
+                    document.getElementById('auth-screen')?.classList.remove('hidden');
+                    return;
+                }
                 if (currentUser) {
                     const refreshed = state.accounts.find((a) => a.id === currentUser.id);
                     if (refreshed) {
@@ -1870,7 +2185,6 @@
                 email: matched.email,
                 role: matched.role
             };
-            safeWriteTabSession(SESSION_KEY, JSON.stringify(currentUser));
             startIdleWatchdog();
 
             if (emailInput) emailInput.value = '';
@@ -1905,7 +2219,6 @@
             stopIdleWatchdog();
             stopCameraScanner();
             currentUser = null;
-            safeRemoveTabSession(SESSION_KEY);
             safeRemoveStorage(SESSION_KEY);
             safeRemoveStorage(LAST_ACTIVE_KEY);
             document.getElementById('app-shell')?.classList.add('hidden');
@@ -3828,6 +4141,181 @@
             );
         }
 
+        function renderAccountList() {
+            const container = document.getElementById('account-list-container');
+            if (!container) return;
+            const keyAdmin = isKeyAdmin();
+
+            container.innerHTML = state.accounts.map((acc) => {
+                const isKey = acc.role === 'KEY_ADMIN';
+                const roleBadge = isKey
+                    ? '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-100 text-amber-800">KEY ADMIN</span>'
+                    : '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-100 text-blue-700">ADMIN</span>';
+
+                const isSelf = currentUser && currentUser.id === acc.id;
+                const actionButtons = keyAdmin ? `
+                    <div class="flex items-center gap-1.5 pt-3 border-t border-slate-100">
+                        <button type="button" onclick="openEditAccountModal('${escapeHtml(acc.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 transition">Edit Akun</button>
+                        ${!isSelf ? `<button type="button" onclick="confirmDeleteAccount('${escapeHtml(acc.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white transition">Hapus</button>` : ''}
+                    </div>
+                ` : '';
+
+                return `
+                    <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm space-y-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <h3 class="text-base font-extrabold text-slate-900">${escapeHtml(acc.name)}</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(acc.email)}</p>
+                            </div>
+                            ${roleBadge}
+                        </div>
+                        <p class="text-[11px] text-slate-400">
+                            ${isKey ? 'Akses penuh: Master barang, QR, Import Excel, Riwayat & Akun.' : 'Akses operasional: Scan QR, Transaksi IN/OUT & Riwayat.'}
+                        </p>
+                        ${actionButtons}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openAccountModal() {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya akun Key Admin yang dapat menambah akun.', 'warning');
+                return;
+            }
+            document.getElementById('account-form').reset();
+            document.getElementById('account-modal').classList.remove('hidden');
+            refreshIcons();
+        }
+
+        function closeAccountModal() {
+            document.getElementById('account-modal').classList.add('hidden');
+        }
+
+        async function handleAccountFormSubmit(event) {
+            event.preventDefault();
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya akun Key Admin yang dapat menambah akun.', 'warning');
+                return;
+            }
+
+            const name = sanitizeCleanText(document.getElementById('acc-name').value, 80);
+            const email = sanitizeCleanText(document.getElementById('acc-email').value, 120).toLowerCase();
+            const password = document.getElementById('acc-password').value;
+            const role = document.getElementById('acc-role').value === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN';
+
+            if (!name || !email || password.length < 6) {
+                showToast('Lengkapi data akun dengan password minimal 6 karakter.', 'error');
+                return;
+            }
+
+            const exists = state.accounts.some((a) => String(a.email || '').toLowerCase() === email);
+            if (exists) {
+                showToast('Email akun sudah terdaftar.', 'error');
+                return;
+            }
+
+            const hashedPassword = await hashPasswordSha256(password);
+
+            state.accounts.push({
+                id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                name,
+                email,
+                password: hashedPassword,
+                role,
+                updatedAt: Date.now()
+            });
+
+            saveState(true);
+            closeAccountModal();
+            renderAccountList();
+            showToast(`Akun "${name}" berhasil ditambahkan.`, 'success');
+        }
+
+        function openEditAccountModal(accId) {
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya akun Key Admin yang dapat mengedit akun.', 'warning');
+                return;
+            }
+            const acc = state.accounts.find((a) => a.id === accId);
+            if (!acc) return;
+
+            document.getElementById('edit-acc-id').value = acc.id;
+            document.getElementById('edit-acc-name').value = acc.name;
+            document.getElementById('edit-acc-email').value = acc.email;
+            document.getElementById('edit-acc-password').value = '';
+            document.getElementById('edit-acc-role').value = acc.role === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN';
+            document.getElementById('edit-account-modal').classList.remove('hidden');
+            refreshIcons();
+        }
+
+        function closeEditAccountModal() {
+            document.getElementById('edit-account-modal').classList.add('hidden');
+        }
+
+        async function handleEditAccountSubmit(event) {
+            event.preventDefault();
+            if (!isKeyAdmin()) {
+                showToast('Akses ditolak: Hanya akun Key Admin yang dapat mengedit akun.', 'warning');
+                return;
+            }
+
+            const accId = document.getElementById('edit-acc-id').value;
+            const name = sanitizeCleanText(document.getElementById('edit-acc-name').value, 80);
+            const email = sanitizeCleanText(document.getElementById('edit-acc-email').value, 120).toLowerCase();
+            const newPassword = document.getElementById('edit-acc-password').value;
+            const role = document.getElementById('edit-acc-role').value === 'KEY_ADMIN' ? 'KEY_ADMIN' : 'ADMIN';
+
+            if (!name || !email) {
+                showToast('Nama dan email wajib diisi.', 'error');
+                return;
+            }
+            if (newPassword && newPassword.length < 6) {
+                showToast('Password baru minimal 6 karakter.', 'error');
+                return;
+            }
+
+            const emailConflict = state.accounts.some(
+                (a) => a.id !== accId && String(a.email || '').toLowerCase() === email
+            );
+            if (emailConflict) {
+                showToast('Email sudah dipakai oleh akun lain.', 'error');
+                return;
+            }
+
+            const idx = state.accounts.findIndex((a) => a.id === accId);
+            if (idx === -1) return;
+
+            const updatedPassword = newPassword
+                ? await hashPasswordSha256(newPassword)
+                : state.accounts[idx].password;
+
+            state.accounts[idx] = {
+                ...state.accounts[idx],
+                name,
+                email,
+                role,
+                password: updatedPassword,
+                updatedAt: Date.now()
+            };
+
+            if (currentUser && currentUser.id === accId) {
+                currentUser = {
+                    ...currentUser,
+                    name: formatRoleLabel(role || name),
+                    email,
+                    role
+                };
+                updateUserHeader();
+                applyRolePermissions();
+            }
+
+            saveState(true);
+            closeEditAccountModal();
+            renderAccountList();
+            showToast(`Akun "${name}" berhasil diperbarui.`, 'success');
+        }
+
         function confirmDeleteAccount(accId) {
             if (!isKeyAdmin()) return;
             const acc = state.accounts.find((a) => a.id === accId);
@@ -3884,53 +4372,17 @@
 
         function initApp() {
             try {
-                refreshIcons();
-                updateLoginLockUI();
-
+                stopIdleWatchdog();
+                currentUser = null;
+                safeRemoveTabSession(SESSION_KEY);
+                safeRemoveTabSession(LAST_ACTIVE_KEY);
                 safeRemoveStorage(SESSION_KEY);
                 safeRemoveStorage(LAST_ACTIVE_KEY);
+                document.getElementById('app-shell')?.classList.add('hidden');
+                document.getElementById('auth-screen')?.classList.remove('hidden');
 
-                let restoredSession = null;
-                const rawSession = safeReadTabSession(SESSION_KEY);
-                if (rawSession) {
-                    try {
-                        const parsedSession = JSON.parse(rawSession);
-                        if (parsedSession && parsedSession.id) {
-                            const matchedAcc = state.accounts.find((a) => a.id === parsedSession.id);
-                            restoredSession = matchedAcc
-                                ? {
-                                    id: matchedAcc.id,
-                                    name: formatRoleLabel(matchedAcc.role || matchedAcc.name),
-                                    email: matchedAcc.email,
-                                    role: matchedAcc.role
-                                }
-                                : {
-                                    id: parsedSession.id,
-                                    name: formatRoleLabel(parsedSession.role || parsedSession.name),
-                                    email: parsedSession.email || '',
-                                    role: parsedSession.role || 'ADMIN'
-                                };
-                        }
-                    } catch (_) {}
-                }
-
-                if (restoredSession) {
-                    currentUser = restoredSession;
-                    safeWriteTabSession(SESSION_KEY, JSON.stringify(currentUser));
-                    if (!enforceIdleExpiration()) {
-                        startIdleWatchdog();
-                        document.getElementById('auth-screen')?.classList.add('hidden');
-                        document.getElementById('app-shell')?.classList.remove('hidden');
-                        updateUserHeader();
-                        applyRolePermissions();
-                        switchTab('stock');
-                        refreshIcons();
-                    }
-                } else {
-                    currentUser = null;
-                    document.getElementById('app-shell')?.classList.add('hidden');
-                    document.getElementById('auth-screen')?.classList.remove('hidden');
-                }
+                refreshIcons();
+                updateLoginLockUI();
 
                 if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
                     window.gddCloudSync.pull(false).catch(() => {});
@@ -3938,7 +4390,17 @@
             } catch (_) {}
         }
 
-        window.addEventListener('DOMContentLoaded', initApp);
+        if (document.readyState === 'loading') {
+            window.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
+        window.addEventListener('pageshow', () => {
+            if (!currentUser || !currentUser.id) {
+                document.getElementById('app-shell')?.classList.add('hidden');
+                document.getElementById('auth-screen')?.classList.remove('hidden');
+            }
+        });
     </script>
 </body>
 </html>
