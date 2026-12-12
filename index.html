@@ -3705,10 +3705,9 @@
             const totalOut = filteredTxs
                 .filter((t) => t.type === 'OUT')
                 .reduce((sum, t) => sum + (Number(t.qty) || 0), 0);
-            const netMutasi = totalIn - totalOut;
-            const netPrefix = netMutasi > 0 ? '+' : '';
             const countIn = filteredTxs.filter((t) => t.type === 'IN').length;
             const countOut = filteredTxs.filter((t) => t.type === 'OUT').length;
+            const countOpname = filteredTxs.filter((t) => t.type === 'OPNAME').length;
             const exportedAt = new Date().toLocaleString('id-ID', {
                 day: '2-digit',
                 month: 'long',
@@ -3718,12 +3717,15 @@
             });
 
             const rowsHtml = filteredTxs.map((tx, index) => {
+                const isOpname = tx.type === 'OPNAME';
                 const isIn = tx.type === 'IN';
                 const rowBg = index % 2 === 1 ? '#f1f5f9' : '#ffffff';
-                const typeBadgeBg = isIn ? '#d1fae5' : '#ffe4e6';
-                const typeBadgeColor = isIn ? '#065f46' : '#9f1239';
-                const qtyText = `${isIn ? '+' : '-'}${Number(tx.qty) || 0}`;
-                const qtyColor = isIn ? '#059669' : '#e11d48';
+                const typeBadgeBg = isOpname ? '#fef3c7' : (isIn ? '#d1fae5' : '#ffe4e6');
+                const typeBadgeColor = isOpname ? '#92400e' : (isIn ? '#065f46' : '#9f1239');
+                const typeText = isOpname ? '✎ OPNAME' : (isIn ? '▲ MASUK (IN)' : '▼ KELUAR (OUT)');
+                const qtyNum = Number(tx.qty) || 0;
+                const qtyText = isOpname ? `${qtyNum > 0 ? '+' : ''}${qtyNum}` : `${isIn ? '+' : '-'}${qtyNum}`;
+                const qtyColor = isOpname ? '#b45309' : (isIn ? '#059669' : '#e11d48');
                 const officer = formatOfficerLabel(tx);
 
                 return `
@@ -3731,7 +3733,7 @@
                         <td style="padding:9px 10px;border:1px solid #cbd5e1;text-align:center;color:#475569;font-weight:700;font-size:11px;">${index + 1}</td>
                         <td style="padding:9px 10px;border:1px solid #cbd5e1;white-space:nowrap;color:#1e293b;font-size:11px;">${escapeHtml(formatTimestamp(tx.timestamp))}</td>
                         <td style="padding:9px 10px;border:1px solid #cbd5e1;text-align:center;white-space:nowrap;">
-                            <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:${typeBadgeBg};color:${typeBadgeColor};font-weight:700;font-size:10px;">${isIn ? '▲ MASUK (IN)' : '▼ KELUAR (OUT)'}</span>
+                            <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:${typeBadgeBg};color:${typeBadgeColor};font-weight:700;font-size:10px;">${typeText}</span>
                         </td>
                         <td style="padding:9px 10px;border:1px solid #cbd5e1;text-align:center;white-space:nowrap;background-color:#eff6ff;color:#1d4ed8;font-weight:700;font-size:11px;">${escapeHtml(tx.shift || '-')}</td>
                         <td style="padding:9px 10px;border:1px solid #cbd5e1;white-space:nowrap;font-weight:700;color:#0f172a;font-size:11px;">${escapeHtml(tx.itemCode)}</td>
@@ -3753,7 +3755,7 @@
                     <table style="border-collapse:collapse;width:100%;margin-bottom:14px;">
                         <tr>
                             <td colspan="12" style="background-color:#0f172a;color:#ffffff;padding:16px 18px;font-size:17px;font-weight:700;border-bottom:3px solid #2563eb;">
-                                📦 STOCK GD.D — LAPORAN RIWAYAT MUTASI STOK GEDUNG D
+                                📦 STOCK GD.D — LAPORAN RIWAYAT MUTASI &amp; OPNAME STOK GEDUNG D
                             </td>
                         </tr>
                         <tr>
@@ -3777,9 +3779,9 @@
                                 <div style="font-weight:700;text-transform:uppercase;font-size:10px;color:#e11d48;">Total Barang Keluar (OUT)</div>
                                 <div style="font-size:16px;font-weight:700;margin-top:2px;">-${totalOut} Unit (${countOut}x)</div>
                             </td>
-                            <td colspan="3" style="padding:10px 14px;border:1px solid #cbd5e1;background-color:#f8fafc;color:#0f172a;font-size:11px;">
-                                <div style="font-weight:700;text-transform:uppercase;font-size:10px;color:#64748b;">Selisih Bersih (Net)</div>
-                                <div style="font-size:16px;font-weight:700;margin-top:2px;">${netPrefix}${netMutasi} Unit</div>
+                            <td colspan="3" style="padding:10px 14px;border:1px solid #fde68a;background-color:#fffbeb;color:#92400e;font-size:11px;">
+                                <div style="font-weight:700;text-transform:uppercase;font-size:10px;color:#d97706;">Penyesuaian Stock Opname</div>
+                                <div style="font-size:16px;font-weight:700;margin-top:2px;">${countOpname}x Opname</div>
                             </td>
                         </tr>
                     </table>
@@ -3793,7 +3795,7 @@
                                 <th style="padding:11px 10px;border:1px solid #1d4ed8;text-align:center;">Shift</th>
                                 <th style="padding:11px 10px;border:1px solid #1d4ed8;text-align:left;">Kode Barang</th>
                                 <th style="padding:11px 12px;border:1px solid #1d4ed8;text-align:left;">Nama Barang</th>
-                                <th style="padding:11px 10px;border:1px solid #1d4ed8;text-align:right;">Qty</th>
+                                <th style="padding:11px 10px;border:1px solid #1d4ed8;text-align:right;">Qty / Selisih</th>
                                 <th style="padding:11px 10px;border:1px solid #1d4ed8;text-align:center;">Satuan</th>
                                 <th style="padding:11px 10px;border:1px solid #1d4ed8;text-align:right;">Stok Awal</th>
                                 <th style="padding:11px 10px;border:1px solid #1d4ed8;text-align:right;">Stok Akhir</th>
@@ -3804,9 +3806,10 @@
                         <tbody>${rowsHtml}</tbody>
                         <tfoot>
                             <tr style="background-color:#0f172a;color:#ffffff;font-weight:700;font-size:11px;">
-                                <td colspan="6" style="padding:10px 12px;border:1px solid #1e293b;text-align:right;">REKAPITULASI MUTASI PERIODE INI :</td>
-                                <td colspan="3" style="padding:10px 10px;border:1px solid #1e293b;text-align:center;color:#6ee7b7;">MASUK: +${totalIn}</td>
-                                <td colspan="3" style="padding:10px 10px;border:1px solid #1e293b;text-align:center;color:#fda4af;">KELUAR: -${totalOut}</td>
+                                <td colspan="6" style="padding:10px 12px;border:1px solid #1e293b;text-align:right;">REKAPITULASI MUTASI &amp; OPNAME PERIODE INI :</td>
+                                <td colspan="2" style="padding:10px 10px;border:1px solid #1e293b;text-align:center;color:#6ee7b7;">MASUK: +${totalIn}</td>
+                                <td colspan="2" style="padding:10px 10px;border:1px solid #1e293b;text-align:center;color:#fda4af;">KELUAR: -${totalOut}</td>
+                                <td colspan="2" style="padding:10px 10px;border:1px solid #1e293b;text-align:center;color:#fcd34d;">OPNAME: ${countOpname}x</td>
                             </tr>
                         </tfoot>
                     </table>
