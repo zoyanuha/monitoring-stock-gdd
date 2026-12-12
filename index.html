@@ -2324,7 +2324,6 @@
                             const oldId = oldItem.id;
                             const oldCode = String(oldItem.code || oldId).toUpperCase();
 
-                            // Hapus kode baru dari daftar deletedItemIds jika sebelumnya pernah dihapus
                             if (Array.isArray(state.deletedItemIds)) {
                                 state.deletedItemIds = state.deletedItemIds.filter((delId) => delId !== code);
                                 if (oldId !== code && !state.deletedItemIds.includes(oldId)) {
@@ -2342,7 +2341,6 @@
                                 updatedAt: Date.now()
                             };
 
-                            // Selaraskan referensi kode/nama pada riwayat transaksi jika kode diubah
                             if (oldId !== code || oldCode !== code) {
                                 state.transactions = state.transactions.map((tx) => {
                                     if (tx.itemId === oldId || String(tx.itemCode || '').toUpperCase() === oldCode) {
@@ -2549,11 +2547,9 @@
             const ctx = outCanvas.getContext('2d');
             ctx.scale(scale, scale);
 
-            // Latar putih kartu label
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, cardWidth, cardHeight);
 
-            // Border putus-putus menyerupai tampilan kartu QR di aplikasi
             ctx.save();
             drawRoundedRectPath(ctx, 10, 10, cardWidth - 20, cardHeight - 20, 22);
             ctx.strokeStyle = '#cbd5e1';
@@ -2564,7 +2560,6 @@
 
             let cursorY = padTop;
 
-            // Badge Kode Barang (contoh: GDD-001)
             ctx.font = '800 15px Inter, Arial, sans-serif';
             const badgeTextWidth = ctx.measureText(codeText).width;
             const badgeWidth = Math.max(110, badgeTextWidth + 36);
@@ -2581,7 +2576,6 @@
 
             cursorY += badgeHeight + gapAfterBadge;
 
-            // Nama Barang
             ctx.fillStyle = '#0f172a';
             ctx.font = '800 22px Inter, Arial, sans-serif';
             ctx.textBaseline = 'top';
@@ -2591,7 +2585,6 @@
 
             cursorY += (nameLines.length * nameLineHeight) + gapAfterName;
 
-            // Kotak QR Code
             const qrBoxX = (cardWidth - qrBoxSize) / 2;
             ctx.fillStyle = '#ffffff';
             drawRoundedRectPath(ctx, qrBoxX, cursorY, qrBoxSize, qrBoxSize, 16);
@@ -2605,7 +2598,6 @@
 
             cursorY += qrBoxSize + gapAfterQr;
 
-            // Satuan Barang
             ctx.fillStyle = '#64748b';
             ctx.font = '600 15px Inter, Arial, sans-serif';
             ctx.textBaseline = 'top';
@@ -3003,7 +2995,6 @@
                 statusPill.textContent = 'Membuka Kamera...';
                 statusPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
 
-                // Gunakan getUserMedia native langsung agar kompatibel 100% dengan iPhone / iOS Safari & Chrome iOS
                 let stream = null;
                 const constraintsList = [
                     { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
@@ -3169,7 +3160,6 @@
 
             showToast('Membaca QR dari foto kamera...', 'info');
             try {
-                // Decode gambar secara native + jsQR agar foto beresolusi tinggi dari kamera iPhone tetap terbaca mulus
                 const imgUrl = URL.createObjectURL(file);
                 const imgEl = await new Promise((resolve, reject) => {
                     const img = new Image();
@@ -3790,7 +3780,6 @@
                 refreshIcons();
                 updateLoginLockUI();
 
-                // Hapus sisa sesi lama di localStorage agar link baru/tab baru tidak langsung masuk tanpa login
                 safeRemoveStorage(SESSION_KEY);
                 safeRemoveStorage(LAST_ACTIVE_KEY);
 
