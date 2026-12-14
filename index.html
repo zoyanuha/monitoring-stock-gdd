@@ -1698,8 +1698,8 @@
                 accounts: Array.from(accMap.values()),
                 items: Array.from(itemMap.values()),
                 transactions: mergedTransactions,
-                deletedItemIds: Array.from(deletedItems).slice(-100),
-                deletedTxIds: Array.from(deletedTxs).slice(-200)
+                deletedItemIds: Array.from(deletedItems).slice(-2000),
+                deletedTxIds: Array.from(deletedTxs).slice(-2000)
             };
         }
 
@@ -1707,19 +1707,27 @@
             const raw = safeReadStorage(STORAGE_KEY);
             if (!raw) {
                 const initial = createInitialState();
+                initial.isFreshLocalDefault = true;
                 safeWriteStorage(STORAGE_KEY, JSON.stringify(initial));
                 return initial;
             }
             try {
-                return normalizeState(JSON.parse(raw));
+                const parsedObj = JSON.parse(raw);
+                const normalized = normalizeState(parsedObj);
+                if (parsedObj && parsedObj.isFreshLocalDefault) {
+                    normalized.isFreshLocalDefault = true;
+                }
+                return normalized;
             } catch (_) {
                 const fallback = createInitialState();
+                fallback.isFreshLocalDefault = true;
                 safeWriteStorage(STORAGE_KEY, JSON.stringify(fallback));
                 return fallback;
             }
         }
 
         async function saveState(broadcast = true) {
+            delete state.isFreshLocalDefault;
             state.updatedAt = Date.now();
             const serialized = JSON.stringify(state);
             safeWriteStorage(STORAGE_KEY, serialized);
@@ -1804,9 +1812,12 @@
         window.applyRemoteCloudState = function (remoteData) {
             if (!remoteData || typeof remoteData !== "object") return false;
             const normalizedRemote = normalizeState(remoteData);
-            const merged = mergeStatesSmartly(state, normalizedRemote);
+            const merged = state.isFreshLocalDefault
+                ? normalizedRemote
+                : mergeStatesSmartly(state, normalizedRemote);
             const changed = JSON.stringify(merged) !== JSON.stringify(state);
             state = merged;
+            delete state.isFreshLocalDefault;
             safeWriteStorage(STORAGE_KEY, JSON.stringify(state));
 
             const shellEl = document.getElementById('app-shell');
