@@ -152,7 +152,7 @@
                 ? data.transactions.map((t) => `${t.id}:${t.timestamp || 0}`).sort().join("|")
                 : "";
             const accSig = Array.isArray(data.accounts)
-                ? data.accounts.map((a) => `${a.id}:${a.email}:${a.role}`).sort().join("|")
+                ? data.accounts.map((a) => `${a.id}:${a.email}:${a.role}:${a.name || ""}`).sort().join("|")
                 : "";
             return `${Number(data.updatedAt) || 0}#${itemsSig}#${txSig}#${accSig}`;
         }
@@ -1053,7 +1053,7 @@
                 <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                         <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Daftar Akun Pengguna Gedung D</h2>
-                        <p class="text-xs text-slate-500">Hanya <span class="font-bold text-slate-700">KEY ADMIN</span> yang dapat menambah, mengedit, atau menghapus akun.</p>
+                        <p class="text-xs text-slate-500">Hanya <span class="font-bold text-slate-700">KEY ADMIN</span> yang dapat menambah, mengedit, atau menghapus akun. Nama akun otomatis tercatat sebagai <span class="font-bold text-slate-700">Petugas</span> saat transaksi.</p>
                     </div>
                     <button type="button" id="btn-open-account-modal" onclick="openAccountModal()" class="key-admin-only inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
                         <i data-lucide="user-plus" class="w-4 h-4"></i>
@@ -1201,13 +1201,13 @@
 
             <form id="account-form" onsubmit="handleAccountFormSubmit(event)" class="space-y-4">
                 <div>
-                    <label for="acc-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Nama Lengkap</label>
-                    <input type="text" id="acc-name" required placeholder="Contoh: Admin Shift 2" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
+                    <label for="acc-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Nama Lengkap (Nama Petugas)</label>
+                    <input type="text" id="acc-name" required placeholder="Contoh: Bayu atau Firda" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
                 </div>
 
                 <div>
                     <label for="acc-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Email Login</label>
-                    <input type="email" id="acc-email" required placeholder="admin2@gdd.local" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
+                    <input type="email" id="acc-email" required placeholder="bayu@gdd.local" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
                 </div>
 
                 <div>
@@ -1249,7 +1249,7 @@
             <div class="flex items-center justify-between">
                 <div>
                     <h3 class="text-lg font-extrabold text-slate-900">Edit Akun &amp; Password</h3>
-                    <p class="text-xs text-slate-500">Perbarui nama, email, role, atau password akun</p>
+                    <p class="text-xs text-slate-500">Perbarui nama petugas, email, role, atau password akun</p>
                 </div>
                 <button type="button" onclick="closeEditAccountModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
                     <i data-lucide="x" class="w-5 h-5"></i>
@@ -1260,7 +1260,7 @@
                 <input type="hidden" id="edit-acc-id">
 
                 <div>
-                    <label for="edit-acc-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Nama Lengkap</label>
+                    <label for="edit-acc-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Nama Lengkap (Nama Petugas)</label>
                     <input type="text" id="edit-acc-name" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
                 </div>
 
@@ -1555,24 +1555,16 @@
             { id: 'GDD-006', code: 'GDD-006', name: 'Kacamata Safety Bening', unit: 'pcs', stock: 30, minStock: 10, updatedAt: 1700000000000 }
         ];
 
-        const DEFAULT_TRANSACTIONS = [
-            {
-                id: 'tx-init-1',
-                itemId: 'GDD-002',
-                itemCode: 'GDD-002',
-                itemName: 'Masker Medis 3-Ply',
-                unit: 'box',
-                shift: 'Shift 1',
-                type: 'IN',
-                qty: 25,
-                stockBefore: 0,
-                stockAfter: 25,
-                note: 'Stok awal Gedung D',
-                userName: 'Key Admin',
-                userRole: 'KEY_ADMIN',
-                timestamp: 1700000000000
-            }
-        ];
+        function createInitialState() {
+            return {
+                updatedAt: 1700000000000,
+                accounts: DEFAULT_ACCOUNTS.map((a) => ({ ...a })),
+                items: DEFAULT_ITEMS.map((i) => ({ ...i })),
+                transactions: [],
+                deletedItemIds: [],
+                deletedTxIds: []
+            };
+        }
 
         function formatRoleLabel(roleOrName) {
             const raw = String(roleOrName || '').trim().toLowerCase();
@@ -1582,15 +1574,17 @@
             return 'Admin';
         }
 
-        function createInitialState() {
-            return {
-                updatedAt: 1700000000000,
-                accounts: DEFAULT_ACCOUNTS.map((a) => ({ ...a })),
-                items: DEFAULT_ITEMS.map((i) => ({ ...i })),
-                transactions: DEFAULT_TRANSACTIONS.map((t) => ({ ...t })),
-                deletedItemIds: [],
-                deletedTxIds: []
-            };
+        function resolveAccountDisplayName(accountOrUser, fallback = 'Petugas') {
+            const explicitName = sanitizeCleanText(accountOrUser?.name || '', 80);
+            if (explicitName) {
+                const lower = explicitName.toLowerCase();
+                if (lower === 'key_admin' || lower === 'keyadmin') return 'Key Admin';
+                return explicitName;
+            }
+            if (accountOrUser?.role) {
+                return formatRoleLabel(accountOrUser.role);
+            }
+            return fallback;
         }
 
         function normalizeState(parsed) {
@@ -1831,7 +1825,10 @@
             if (currentUser) {
                 const refreshed = state.accounts.find((a) => a.id === currentUser.id);
                 if (refreshed) {
-                    currentUser = { ...refreshed };
+                    currentUser = {
+                        ...refreshed,
+                        name: resolveAccountDisplayName(refreshed, 'Petugas')
+                    };
                     updateUserHeader();
                 }
                 applyRolePermissions();
@@ -1912,7 +1909,10 @@
                 if (currentUser) {
                     const refreshed = state.accounts.find((a) => a.id === currentUser.id);
                     if (refreshed) {
-                        currentUser = { ...refreshed };
+                        currentUser = {
+                            ...refreshed,
+                            name: resolveAccountDisplayName(refreshed, 'Petugas')
+                        };
                         updateUserHeader();
                     }
                     applyRolePermissions();
@@ -2192,7 +2192,7 @@
 
             currentUser = {
                 id: matched.id,
-                name: formatRoleLabel(matched.role || matched.name),
+                name: resolveAccountDisplayName(matched, 'Petugas'),
                 email: matched.email,
                 role: matched.role
             };
@@ -2291,7 +2291,7 @@
 
         function updateUserHeader() {
             if (!currentUser) return;
-            const shortUserLabel = formatRoleLabel(currentUser.role || currentUser.name);
+            const shortUserLabel = resolveAccountDisplayName(currentUser, 'Petugas');
             document.getElementById('active-user-subtitle').textContent = `${shortUserLabel} (${currentUser.email})`;
             const badge = document.getElementById('role-badge');
             if (badge) {
@@ -3234,6 +3234,9 @@
                     const recordedQty = txMode === 'OPNAME' ? (qty - activeStockBefore) : qty;
                     state.items[currentIdx] = { ...activeItem, stock: stockAfter, updatedAt: nowTs };
 
+                    const activeAccount = state.accounts.find((a) => a.id === currentUser.id) || currentUser;
+                    const officerName = resolveAccountDisplayName(activeAccount, 'Petugas');
+
                     const txRecord = {
                         id: `tx-${nowTs}-${Math.random().toString(36).slice(2, 7)}`,
                         itemId: activeItem.id,
@@ -3249,7 +3252,7 @@
                         note: txMode === 'OPNAME'
                             ? (note ? `${note} (Fisik: ${qty} ${activeItem.unit})` : `Opname fisik: ${qty} ${activeItem.unit}`)
                             : note,
-                        userName: formatRoleLabel(currentUser.role || currentUser.name),
+                        userName: officerName,
                         userRole: currentUser.role,
                         timestamp: nowTs
                     };
@@ -3648,10 +3651,17 @@
         }
 
         function formatOfficerLabel(txOrRole) {
-            const rawRole = typeof txOrRole === 'string'
-                ? txOrRole
-                : (txOrRole?.userRole || txOrRole?.userName || '');
-            return formatRoleLabel(rawRole);
+            if (txOrRole && typeof txOrRole === 'object') {
+                const savedName = sanitizeCleanText(txOrRole.userName || '', 80);
+                if (savedName) {
+                    const lower = savedName.toLowerCase();
+                    if (lower === 'key_admin' || lower === 'keyadmin') return 'Key Admin';
+                    return savedName;
+                }
+                return formatRoleLabel(txOrRole.userRole || '');
+            }
+            const raw = sanitizeCleanText(txOrRole || '', 80);
+            return raw || 'Petugas';
         }
 
         function renderHistoryList() {
@@ -4383,7 +4393,7 @@
             if (currentUser && currentUser.id === accId) {
                 currentUser = {
                     ...currentUser,
-                    name: formatRoleLabel(role || name),
+                    name: resolveAccountDisplayName({ name, role }, 'Petugas'),
                     email,
                     role
                 };
