@@ -892,15 +892,15 @@
                     <div class="lg:col-span-6 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm space-y-5">
                         <div>
                             <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Form Transaksi &amp; Stock Opname</h2>
-                            <p class="text-xs text-slate-500">Catat barang masuk (IN), keluar (OUT), atau penyesuaian hitung fisik (OPNAME)</p>
+                            <p id="tx-form-subtitle" class="text-xs text-slate-500">Catat barang keluar (OUT) Gedung D</p>
                         </div>
 
-                        <div id="tx-mode-switcher" class="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200/70">
-                            <button type="button" id="btn-mode-in" onclick="setTxMode('IN')" class="py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-1.5 transition">
+                        <div id="tx-mode-switcher" class="grid grid-cols-1 gap-2 p-1.5 rounded-2xl bg-slate-100 border border-slate-200/70">
+                            <button type="button" id="btn-mode-in" onclick="setTxMode('IN')" class="key-admin-only hidden py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-1.5 transition" style="display: none;">
                                 <i data-lucide="arrow-down-left" class="w-4 h-4 shrink-0"></i>
                                 <span>Masuk (IN)</span>
                             </button>
-                            <button type="button" id="btn-mode-out" onclick="setTxMode('OUT')" class="py-3 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 transition">
+                            <button type="button" id="btn-mode-out" onclick="setTxMode('OUT')" class="py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-rose-600 text-white shadow flex items-center justify-center gap-1.5 transition">
                                 <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
                                 <span>Keluar (OUT)</span>
                             </button>
@@ -950,18 +950,18 @@
                                     </select>
                                 </div>
                                 <div>
-                                    <label id="tx-qty-label" for="tx-qty" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Jumlah (Qty) <span class="text-rose-600">*</span></label>
+                                    <label id="tx-qty-label" for="tx-qty" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Jumlah Keluar (Qty) <span class="text-rose-600">*</span></label>
                                     <input type="number" id="tx-qty" min="1" step="1" value="1" oninput="updateSelectedItemPreview()" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm font-bold transition">
                                 </div>
                                 <div>
                                     <label for="tx-note" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Keterangan / Catatan</label>
-                                    <input type="text" id="tx-note" placeholder="Contoh: Restock vendor / Catatan shift" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm transition">
+                                    <input type="text" id="tx-note" placeholder="Contoh: Pengambilan shift / Catatan" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none text-sm transition">
                                 </div>
                             </div>
 
-                            <button type="submit" id="btn-submit-tx" class="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition">
+                            <button type="submit" id="btn-submit-tx" class="w-full py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 transition">
                                 <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-                                <span>Simpan Transaksi Barang Masuk</span>
+                                <span>Simpan Transaksi Barang Keluar</span>
                             </button>
                         </form>
                     </div>
@@ -1177,7 +1177,7 @@
 
             <div>
                 <label for="excel-file-input" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Pilih File Excel (.xlsx, .xls, .csv)</label>
-                <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 border border-slate-200 rounded-xl p-1.5">
+                <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 border border-slate-200 rounded-xl p-1.5">
             </div>
 
             <div class="flex items-center justify-end gap-2 pt-2">
@@ -1228,7 +1228,7 @@
                 <div>
                     <label for="acc-role" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Peran (Role)</label>
                     <select id="acc-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-bold outline-none">
-                        <option value="ADMIN">ADMIN (Scan, Transaksi &amp; Riwayat)</option>
+                        <option value="ADMIN">ADMIN (Scan, Keluar OUT &amp; Riwayat)</option>
                         <option value="KEY_ADMIN">KEY ADMIN (Akses Penuh)</option>
                     </select>
                 </div>
@@ -1287,7 +1287,7 @@
                 <div>
                     <label for="edit-acc-role" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Peran (Role)</label>
                     <select id="edit-acc-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-bold outline-none">
-                        <option value="ADMIN">ADMIN (Scan, Transaksi &amp; Riwayat)</option>
+                        <option value="ADMIN">ADMIN (Scan, Keluar OUT &amp; Riwayat)</option>
                         <option value="KEY_ADMIN">KEY ADMIN (Akses Penuh)</option>
                     </select>
                 </div>
@@ -1747,7 +1747,7 @@
         let currentUser = null;
         let currentTab = 'stock';
         let filterLowStockOnly = false;
-        let txMode = 'IN';
+        let txMode = 'OUT';
         let html5QrCode = null;
         let isScanning = false;
         let iosMediaStream = null;
@@ -2311,7 +2311,18 @@
             const modeSwitcher = document.getElementById('tx-mode-switcher');
             if (modeSwitcher) {
                 modeSwitcher.classList.toggle('grid-cols-3', keyAdmin);
-                modeSwitcher.classList.toggle('grid-cols-2', !keyAdmin);
+                modeSwitcher.classList.toggle('grid-cols-1', !keyAdmin);
+            }
+            const subtitleEl = document.getElementById('tx-form-subtitle');
+            if (subtitleEl) {
+                subtitleEl.textContent = keyAdmin
+                    ? 'Catat barang masuk (IN), keluar (OUT), atau penyesuaian hitung fisik (OPNAME)'
+                    : 'Catat barang keluar (OUT) Gedung D';
+            }
+            const inBtn = document.getElementById('btn-mode-in');
+            if (inBtn) {
+                inBtn.classList.toggle('hidden', !keyAdmin);
+                inBtn.style.display = keyAdmin ? '' : 'none';
             }
             const opnameBtn = document.getElementById('btn-mode-opname');
             if (opnameBtn) {
@@ -2324,8 +2335,8 @@
                 varianceBox.classList.toggle('hidden', !showVariance);
                 varianceBox.style.display = showVariance ? '' : 'none';
             }
-            if (!keyAdmin && txMode === 'OPNAME') {
-                txMode = 'IN';
+            if (!keyAdmin && txMode !== 'OUT') {
+                txMode = 'OUT';
                 updateTxModeButtons();
                 updateSelectedItemPreview();
             }
@@ -2971,11 +2982,11 @@
         }
 
         function setTxMode(mode) {
-            if (mode === 'OPNAME' && !isKeyAdmin()) {
-                txMode = 'IN';
+            if (!isKeyAdmin() && mode !== 'OUT') {
+                txMode = 'OUT';
                 updateTxModeButtons();
                 updateSelectedItemPreview();
-                showToast('Akses ditolak: Fitur Opname hanya tersedia untuk Key Admin.', 'warning');
+                showToast('Akses ditolak: Hanya Key Admin yang memiliki akses Masuk (IN) dan Opname.', 'warning');
                 return;
             }
             if (mode === 'OUT') txMode = 'OUT';
@@ -2987,8 +2998,8 @@
 
         function updateTxModeButtons() {
             const keyAdmin = isKeyAdmin();
-            if (!keyAdmin && txMode === 'OPNAME') {
-                txMode = 'IN';
+            if (!keyAdmin && txMode !== 'OUT') {
+                txMode = 'OUT';
             }
 
             const btnIn = document.getElementById('btn-mode-in');
@@ -3003,20 +3014,29 @@
             if (btnOut) btnOut.className = inactiveClass;
             if (btnOpname) btnOpname.className = inactiveClass;
 
+            if (btnIn) {
+                btnIn.classList.toggle('hidden', !keyAdmin);
+                btnIn.style.display = keyAdmin ? '' : 'none';
+            }
+            if (btnOpname) {
+                btnOpname.classList.toggle('hidden', !keyAdmin);
+                btnOpname.style.display = keyAdmin ? '' : 'none';
+            }
+
             const showVarianceBox = keyAdmin && txMode === 'OPNAME';
             if (varianceBox) {
                 varianceBox.classList.toggle('hidden', !showVarianceBox);
                 varianceBox.style.display = showVarianceBox ? '' : 'none';
             }
 
-            if (txMode === 'IN') {
+            if (keyAdmin && txMode === 'IN') {
                 if (btnIn) btnIn.className = 'py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-emerald-600 text-white shadow flex items-center justify-center gap-1.5 transition';
                 if (qtyLabel) qtyLabel.innerHTML = 'Jumlah Masuk (Qty) <span class="text-rose-600">*</span>';
                 if (submitBtn) {
                     submitBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition';
                     submitBtn.innerHTML = '<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Simpan Transaksi Barang Masuk</span>';
                 }
-            } else if (txMode === 'OUT') {
+            } else if (txMode === 'OUT' || !keyAdmin) {
                 if (btnOut) btnOut.className = 'py-3 px-2 sm:px-3 rounded-xl text-xs font-extrabold bg-rose-600 text-white shadow flex items-center justify-center gap-1.5 transition';
                 if (qtyLabel) qtyLabel.innerHTML = 'Jumlah Keluar (Qty) <span class="text-rose-600">*</span>';
                 if (submitBtn) {
@@ -3133,11 +3153,11 @@
             event.preventDefault();
             if (!currentUser) return;
 
-            if (txMode === 'OPNAME' && !isKeyAdmin()) {
-                txMode = 'IN';
+            if (!isKeyAdmin() && txMode !== 'OUT') {
+                txMode = 'OUT';
                 updateTxModeButtons();
                 updateSelectedItemPreview();
-                showToast('Akses ditolak: Fitur Opname hanya tersedia untuk Key Admin.', 'warning');
+                showToast('Akses ditolak: Hanya Key Admin yang memiliki akses Masuk (IN) dan Opname.', 'warning');
                 return;
             }
 
@@ -4231,7 +4251,7 @@
                             ${roleBadge}
                         </div>
                         <p class="text-[11px] text-slate-400">
-                            ${isKey ? 'Akses penuh: Master barang, QR, Import Excel, Riwayat & Akun.' : 'Akses operasional: Scan QR, Transaksi IN/OUT & Riwayat.'}
+                            ${isKey ? 'Akses penuh: Master barang, QR, IN/OUT/Opname, Import Excel, Riwayat & Akun.' : 'Akses operasional: Scan QR, Transaksi Keluar (OUT) & Riwayat.'}
                         </p>
                         ${actionButtons}
                     </div>
