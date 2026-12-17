@@ -1577,8 +1577,6 @@
         function resolveAccountDisplayName(accountOrUser, fallback = 'Petugas') {
             const explicitName = sanitizeCleanText(accountOrUser?.name || '', 80);
             if (explicitName) {
-                const lower = explicitName.toLowerCase();
-                if (lower === 'key_admin' || lower === 'keyadmin') return 'Key Admin';
                 return explicitName;
             }
             if (accountOrUser?.role) {
@@ -2208,7 +2206,8 @@
             applyRolePermissions();
             switchTab('stock');
             refreshIcons();
-            showToast(`Selamat datang, ${currentUser.name}!`, 'success');
+            const welcomeName = resolveAccountDisplayName(matched, 'Petugas');
+            showToast(`Selamat datang, ${welcomeName}!`, 'success');
 
             if (window.gddCloudSync && typeof window.gddCloudSync.pull === "function") {
                 window.gddCloudSync.pull(false);
