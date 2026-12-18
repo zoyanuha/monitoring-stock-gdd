@@ -94,7 +94,7 @@
         const EMBEDDED_FIREBASE_CONFIG = {
             apiKey: "AIzaSyCIqhrWSypVcWEBjQs6LEALa08GqLfTOHE",
             authDomain: "monitoring-stock-gdd.firebaseapp.com",
-            databaseURL: "https://monitoring-stock-gdd-default-rtdb.firebaseio.com",
+            databaseURL: "https://monitoring-stock-gdd-default-rtdb.asia-southeast1.firebasedatabase.app",
             projectId: "monitoring-stock-gdd",
             storageBucket: "monitoring-stock-gdd.firebasestorage.app",
             messagingSenderId: "198840924382",
@@ -104,7 +104,7 @@
 
         const FIRESTORE_REST_FALLBACK_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/stock_gdd_room/${ROOM_ID}`;
         const FIRESTORE_REST_KEY_PARAM = `key=${encodeURIComponent(EMBEDDED_FIREBASE_CONFIG.apiKey)}`;
-        const RTDB_BASE_URL = EMBEDDED_FIREBASE_CONFIG.databaseURL || `https://${FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`;
+        const RTDB_BASE_URL = EMBEDDED_FIREBASE_CONFIG.databaseURL || `https://${FIREBASE_PROJECT_ID}-default-rtdb.asia-southeast1.firebasedatabase.app`;
         const RTDB_ROOM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
         const RTDB_STREAM_URL = `${RTDB_BASE_URL}/rooms/${ROOM_ID}.json`;
 
@@ -136,6 +136,9 @@
                 if (typeof __firebase_config !== "undefined" && __firebase_config) {
                     const parsed = typeof __firebase_config === "string" ? JSON.parse(__firebase_config) : __firebase_config;
                     if (parsed && parsed.apiKey && parsed.projectId) {
+                        if (!parsed.databaseURL) {
+                            parsed.databaseURL = EMBEDDED_FIREBASE_CONFIG.databaseURL;
+                        }
                         return parsed;
                     }
                 }
